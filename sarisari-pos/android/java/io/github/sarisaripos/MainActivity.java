@@ -15,6 +15,7 @@ import android.speech.tts.TextToSpeech;
 import android.util.Base64;
 import android.webkit.JavascriptInterface;
 import android.webkit.PermissionRequest;
+import android.webkit.RenderProcessGoneDetail;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
@@ -44,11 +45,19 @@ public class MainActivity extends Activity {
     private TextToSpeech voice;
     private boolean voiceReady;
     private BluetoothSync bluetooth;
+    private boolean safeMode; // the last start failed: leave out voice and Bluetooth
 
     @Override
     protected void onCreate(Bundle saved) {
         super.onCreate(saved);
         CrashReport.install(this);
+        int failures = CrashReport.begin(this);
+        if (failures >= 2) {
+            // It fails even without the extras. Show why, and do nothing that could close the app.
+            CrashReport.showScreen(this);
+            return;
+        }
+        safeMode = failures == 1;
         web = new WebView(this);
         setContentView(web);
 
@@ -60,27 +69,38 @@ public class MainActivity extends Activity {
         settings.setAllowContentAccess(false);
         web.addJavascriptInterface(new Bridge(), "AndroidBridge");
 
-        voice = new TextToSpeech(this, new TextToSpeech.OnInitListener() {
-            @Override
-            public void onInit(int status) {
-                voiceReady = status == TextToSpeech.SUCCESS;
-                if (voiceReady) voice.setLanguage(Locale.US);
-            }
-        });
+        if (!safeMode) {
+            voice = new TextToSpeech(this, new TextToSpeech.OnInitListener() {
+                @Override
+                public void onInit(int status) {
+                    voiceReady = status == TextToSpeech.SUCCESS;
+                    if (voiceReady) voice.setLanguage(Locale.US);
+                }
+            });
 
-        bluetooth = new BluetoothSync(this, new BluetoothSync.Page() {
-            @Override
-            public void send(final String message) {
-                runOnUiThread(new Runnable() {
-                    @Override
-                    public void run() {
-                        web.evaluateJavascript("window.onBluetooth && window.onBluetooth(" + message + ")", null);
-                    }
-                });
-            }
-        });
+            bluetooth = new BluetoothSync(this, new BluetoothSync.Page() {
+                @Override
+                public void send(final String message) {
+                    runOnUiThread(new Runnable() {
+                        @Override
+                        public void run() {
+                            web.evaluateJavascript("window.onBluetooth && window.onBluetooth(" + message + ")", null);
+                        }
+                    });
+                }
+            });
+        }
 
         web.setWebViewClient(new WebViewClient() {
+            @Override
+            public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
+                // Without this Android closes the whole app.
+                CrashReport.note(MainActivity.this, "Android System WebView stopped. crashed=" + detail.didCrash());
+                CrashReport.showScreen(MainActivity.this);
+                web = null;
+                return true;
+            }
+
             @Override
             public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
                 Uri url = request.getUrl();
@@ -127,6 +147,15 @@ public class MainActivity extends Activity {
 
         web.loadUrl("https://" + HOST + "/index.html");
         CrashReport.showLast(this);
+        if (safeMode) {
+            Toast.makeText(this, "Safe mode: voice and Bluetooth are off.", Toast.LENGTH_LONG).show();
+        }
+        web.postDelayed(new Runnable() {
+            @Override
+            public void run() {
+                CrashReport.started(MainActivity.this);
+            }
+        }, 8000);
     }
 
     private void grantCamera(PermissionRequest request) {
@@ -149,7 +178,7 @@ public class MainActivity extends Activity {
 
     @Override
     public void onRequestPermissionsResult(int code, String[] permissions, int[] results) {
-        if (code == BluetoothSync.PERMISSION) {
+        if (code == BluetoothSync.PERMISSION && bluetooth != null) {
             bluetooth.permissionResult(results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED);
             return;
         }
@@ -161,7 +190,7 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onActivityResult(int code, int result, Intent data) {
-        if (code == BluetoothSync.ENABLE) {
+        if (code == BluetoothSync.ENABLE && bluetooth != null) {
             bluetooth.permissionResult(result == RESULT_OK);
             return;
         }
@@ -183,14 +212,25 @@ public class MainActivity extends Activity {
     }
 
     @Override
+    protected void onStop() {
+        // A crash never gets here, so leaving the app normally is not counted as a failure.
+        CrashReport.started(this);
+        super.onStop();
+    }
+
+    @Override
     protected void onDestroy() {
         if (voice != null) voice.shutdown();
-        bluetooth.stop();
+        if (bluetooth != null) bluetooth.stop();
         super.onDestroy();
     }
 
     @Override
     public void onBackPressed() {
+        if (web == null) {
+            finish();
+            return;
+        }
         web.evaluateJavascript("window.androidBack ? window.androidBack() : false", new ValueCallback<String>() {
             @Override
             public void onReceiveValue(String handled) {
@@ -212,11 +252,16 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
+        public boolean safeMode() {
+            return safeMode;
+        }
+
+        @JavascriptInterface
         public void bluetoothStart() {
             runOnUiThread(new Runnable() {
                 @Override
                 public void run() {
-                    bluetooth.start();
+                    if (bluetooth != null) bluetooth.start();
                 }
             });
         }
@@ -226,7 +271,7 @@ public class MainActivity extends Activity {
             runOnUiThread(new Runnable() {
                 @Override
                 public void run() {
-                    bluetooth.stop();
+                    if (bluetooth != null) bluetooth.stop();
                 }
             });
         }
@@ -236,7 +281,7 @@ public class MainActivity extends Activity {
             runOnUiThread(new Runnable() {
                 @Override
                 public void run() {
-                    bluetooth.devices();
+                    if (bluetooth != null) bluetooth.devices();
                 }
             });
         }
@@ -246,14 +291,14 @@ public class MainActivity extends Activity {
             runOnUiThread(new Runnable() {
                 @Override
                 public void run() {
-                    bluetooth.sync(address, request);
+                    if (bluetooth != null) bluetooth.sync(address, request);
                 }
             });
         }
 
         @JavascriptInterface
         public void bluetoothReply(int requestId, String reply) {
-            bluetooth.reply(requestId, reply);
+            if (bluetooth != null) bluetooth.reply(requestId, reply);
         }
 
         @JavascriptInterface

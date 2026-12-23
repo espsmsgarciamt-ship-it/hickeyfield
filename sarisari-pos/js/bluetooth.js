@@ -12,7 +12,7 @@ const ago = (iso) => {
 /** @param {object} app what this needs from main.js */
 export function createBluetooth(app) {
   const native = () => window.AndroidBridge;
-  const available = !!native()?.bluetoothSync;
+  const available = !!native()?.bluetoothSync && !native().safeMode?.();
   let connected = false; // clerk: did the last try reach the manager?
   let sentAt = 0; // clerk: when the try still in progress started
   let serverOn = false;
