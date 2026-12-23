@@ -7,6 +7,8 @@ import { receipt } from "./receipt.js";
 import { beep, buzz, unlockSound } from "./sound.js";
 import { speak, totalSentence } from "./speech.js";
 import { createBluetooth } from "./bluetooth.js";
+import { createReportView } from "./report-view.js";
+import { dayOf } from "./reports.js";
 import { recordSale, recordCancel, recordRemoved, forgetEvent } from "./sync.js";
 import { printPage, saveBlob, shareFile } from "./native.js";
 import { showGate } from "./gate.js";
@@ -82,6 +84,8 @@ const bluetooth = createBluetooth({
   button,
   field,
 });
+
+const reportView = createReportView({ state: () => state, render: () => render(), button, print: (node) => print(node), addStock: (id) => addStockForm(id) });
 
 /* ---------- screens ---------- */
 
@@ -191,21 +195,26 @@ function renderSale() {
 
 function renderReports() {
   if (!isManager()) return $("#view-reports").replaceChildren();
+  $("#view-reports").replaceChildren(...reportView.render(salesTab));
+}
+
+/** The first report tab: totals, staff and receipts. */
+function salesTab() {
   const r = S.report(state);
   const stat = (label, value, wide) => h("div", { class: `stat${wide ? " wide" : ""}` }, h("small", {}, label), h("b", {}, value));
-  $("#view-reports").replaceChildren(
-    h("h2", {}, "Sales report"),
+  return [
     h("div", { class: "stats" },
       stat("Total revenue", peso(r.revenue)), stat("Sales", String(r.count)),
       stat("Best seller", r.best ? `${r.best.name} (${r.best.qty})` : "No sales yet", true)),
-    ...present([bluetooth.staffSection()]),
+    bluetooth.staffSection(),
     h("h3", {}, Object.keys(state.staff).length ? "Sales on this phone" : "Transactions"),
-    ...state.sales.map((sale) =>
+    // The newest 100: months of history would make this screen slow.
+    state.sales.slice(0, 100).map((sale) =>
       h("div", { class: "row" },
         h("div", { class: "grow" }, h("b", {}, `Sale #${sale.number} · ${peso(sale.total)}`), h("small", {}, `${when(sale.at)} · ${sale.items} items`)),
         button("Receipt 🧾", () => showReceipt(sale), "icon-btn"))),
-  );
-  if (!state.sales.length) $("#view-reports").append(h("p", { class: "empty" }, "No sales yet."));
+    !state.sales.length && h("p", { class: "empty" }, "No sales yet."),
+  ];
 }
 
 /* ---------- selling ---------- */
@@ -384,6 +393,7 @@ function productForm({ id, barcode = "", sell = false, draft }) {
           codeInput.value = nextStoreCode(state.products.map((p) => p.barcode));
         }, "btn alt")),
       h("button", { class: "btn" }, sell ? "Save & add to sale" : "Save product"),
+      product && button("📦 Add stock that arrived", () => addStockForm(product.id), "btn alt"),
       product && isEan13(product.barcode) && button("Barcode & stickers", () => showLabel(product), "btn alt"),
       product && button("Remove product", () => removeProduct(product), "btn danger"),
       button("Cancel", close, "ghost")),
@@ -399,6 +409,31 @@ function productForm({ id, barcode = "", sell = false, draft }) {
       }
     });
   }
+}
+
+/** A delivery: how many, when it arrived, and when it expires. */
+function addStockForm(id) {
+  const select = h("select", { id: "stock-product" },
+    [...state.products].sort((a, b) => a.name.localeCompare(b.name)).map((p) => h("option", { value: p.id }, `${p.name} (${p.stock} now)`)));
+  if (id != null) select.value = id;
+  const qty = field("How many arrived", { id: "stock-qty", type: "number", inputmode: "numeric", min: 1, step: 1 });
+  const received = field("Date received", { id: "stock-received", type: "date", value: dayOf(new Date()) });
+  const expiry = field("Expiry date (optional)", { id: "stock-expiry", type: "date" });
+  const submit = (e) => {
+    e.preventDefault();
+    const value = (f) => f.querySelector("input").value;
+    const done = act(() => S.addStock(state, Number(select.value), { qty: value(qty), received: value(received), expiry: value(expiry) }));
+    if (!done) return;
+    close();
+    toast(`Added to ${done.name}. Stock is now ${done.stock}.`);
+  };
+  open(
+    h("h2", {}, "Add stock"),
+    h("form", { onsubmit: submit, novalidate: true },
+      h("label", { class: "f" }, "Product", select), qty, received, expiry,
+      h("button", { class: "btn" }, "Add to stock"),
+      button("Cancel", close, "ghost")),
+  );
 }
 
 /* ---------- barcode labels ---------- */
@@ -587,8 +622,8 @@ function settings() {
     button("⬇ Export backup", () => saveBlob(`store-backup-${today()}.json`, new Blob([S.exportBackup(state)], { type: "application/json" })), "btn alt"),
     button("⬆ Import backup", importFile, "btn alt"),
     h("h3", {}, "Start over"),
-    button("Restock & reset sales", () => {
-      if (confirm("Restock all items and erase the sales records?") && act(() => S.restockAndReset(state))) close();
+    button("Restock all items", () => {
+      if (confirm("Put every item back to its usual stock? Sales records are kept.") && act(() => S.restockAll(state))) close();
     }, "btn danger"),
   ];
 

@@ -1,5 +1,5 @@
 // Saves the store in this browser.
-import { createState, parseBackup, exportBackup } from "./store.js";
+import { createState, parseBackup } from "./store.js";
 
 export const KEY = "sarisari_pos_v2";
 
@@ -20,7 +20,7 @@ export function load() {
 
 export function save(state) {
   try {
-    localStorage.setItem(KEY, exportBackup(state));
+    localStorage.setItem(KEY, JSON.stringify(state)); // compact, so more history fits
     return true;
   } catch {
     return false;

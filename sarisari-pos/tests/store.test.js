@@ -70,14 +70,14 @@ test("deleting a category moves its products to Others", () => {
   assert.throws(() => S.saveCategory(s, { name: "snacks" }), /already/i);
 });
 
-test("restock restores stock levels and clears sales but keeps products", () => {
+test("restock restores stock levels and keeps sales and products", () => {
   const s = fresh();
   const p = S.saveProduct(s, crackers);
   S.addToCart(s, p.id, 2);
   S.checkout(s, 200);
-  S.restockAndReset(s);
+  S.restockAll(s);
   assert.equal(S.getProduct(s, p.id).stock, 3);
-  assert.equal(s.sales.length, 0);
+  assert.equal(s.sales.length, 1);
 });
 
 test("backup round-trips and rejects junk", () => {

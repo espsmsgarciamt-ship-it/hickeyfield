@@ -1,6 +1,8 @@
 // All store rules. Pure functions over one plain state object, so they can be tested.
 import { SEED_PRODUCTS } from "./seed.js";
 import { cleanEvent } from "./events.js";
+import { setStock, isDay } from "./stock.js";
+import { allSales } from "./reports.js";
 
 export const OTHERS = "others";
 const SEED_CATEGORIES = [
@@ -95,10 +97,25 @@ export function saveProduct(s, input) {
   if (existing) {
     // A new stock count also becomes the level that "Restock" returns to.
     if (stock !== existing.stock) existing.restock = stock;
+    setStock(existing, stock);
     return Object.assign(existing, fields);
   }
   const product = { id: s.nextProductId++, ...fields, restock: stock };
   s.products.push(product);
+  return product;
+}
+
+/** A delivery with its date, so old stock can be found later. */
+export function addStock(s, id, { qty, received, expiry }) {
+  const product = getProduct(s, id);
+  if (!product) throw new Error("Choose a product.");
+  const n = count(qty, "how many arrived");
+  if (!n) throw new Error("Enter how many arrived.");
+  if (!isDay(received)) throw new Error("Enter the date received.");
+  if (expiry && !isDay(expiry)) throw new Error("Enter a valid expiry date.");
+  (product.batches ??= []).push({ received, expiry: expiry || "", left: n });
+  product.stock += n;
+  product.restock = Math.max(product.restock, product.stock);
   return product;
 }
 
@@ -173,33 +190,34 @@ export function checkout(s, cash) {
     at: new Date().toISOString(),
     cashier: s.cashier,
     storeName: s.storeName,
-    lines: cartLines(s),
+    // The cost is kept with the sale, so a later price change does not rewrite old profit.
+    lines: cartLines(s).map((l) => ({ ...l, cost: getProduct(s, l.id).cost })),
     items: cartCount(s),
     total,
     cash: paid,
     change: money(cents(paid) - cents(total)),
   };
-  for (const l of s.cart) getProduct(s, l.id).stock -= l.qty;
+  for (const l of s.cart) {
+    const p = getProduct(s, l.id);
+    setStock(p, p.stock - l.qty);
+  }
   s.sales.unshift(sale);
   s.cart = [];
   return sale;
 }
 
 export function report(s) {
-  const fromClerks = Object.values(s.staff).flatMap((c) => c.events.filter((e) => e.kind === "sale").map((e) => e.sale));
-  const sales = [...s.sales, ...fromClerks];
+  const sales = allSales(s);
   const sold = new Map();
   for (const sale of sales) for (const l of sale.lines) sold.set(l.name, (sold.get(l.name) ?? 0) + l.qty);
   const best = [...sold].sort((a, b) => b[1] - a[1])[0];
   return { revenue: money(sales.reduce((a, x) => a + cents(x.total), 0)), count: sales.length, best: best ? { name: best[0], qty: best[1] } : null };
 }
 
-export function restockAndReset(s) {
-  for (const p of s.products) p.stock = p.restock;
+/** Puts every count back to its usual level. Sales history is kept for the monthly reports. */
+export function restockAll(s) {
+  for (const p of s.products) setStock(p, p.restock);
   s.cart = [];
-  s.sales = [];
-  s.nextSaleNumber = 1;
-  for (const clerk of Object.values(s.staff)) clerk.events = [];
 }
 
 export function saveSettings(s, { storeName, cashier }) {
@@ -239,6 +257,12 @@ export function parseBackup(json) {
         restock: count(p.restock, "stock"),
         category: getCategory(s, p.category).id,
         barcode: String(p.barcode ?? "").slice(0, 64),
+        ...(p.batches?.length && {
+          batches: p.batches.map((b) => {
+            if (!isDay(b.received) || (b.expiry && !isDay(b.expiry))) throw bad();
+            return { received: b.received, expiry: b.expiry || "", left: count(b.left, "stock") };
+          }),
+        }),
       });
     }
     s.clerkPhone = d.clerkPhone === true;
@@ -263,7 +287,7 @@ export function parseBackup(json) {
       at: text(x.at, "date", 40),
       cashier: String(x.cashier ?? "").slice(0, 30),
       storeName: String(x.storeName ?? s.storeName).slice(0, 40),
-      lines: x.lines.map((l) => ({ id: count(l.id, "id"), name: text(l.name, "name"), price: amount(l.price, "price"), qty: count(l.qty, "quantity"), total: amount(l.total, "total") })),
+      lines: x.lines.map((l) => ({ id: count(l.id, "id"), name: text(l.name, "name"), price: amount(l.price, "price"), qty: count(l.qty, "quantity"), total: amount(l.total, "total"), ...(l.cost != null && { cost: amount(l.cost, "cost price") }) })),
       items: count(x.items, "items"),
       total: amount(x.total, "total"),
       cash: amount(x.cash, "cash"),

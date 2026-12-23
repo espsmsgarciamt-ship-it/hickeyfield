@@ -2,8 +2,9 @@
 // The clerk's phone asks; the manager's phone records what it was told and answers with the price list.
 import { getProduct, exportPriceList, readFile, applyPriceList } from "./store.js";
 import { cleanEvent, str } from "./events.js";
+import { setStock } from "./stock.js";
 
-const KEEP = 3000; // events kept per clerk
+const KEEP = 20000; // events kept per clerk
 
 const newId = () => [...crypto.getRandomValues(new Uint8Array(12))].map((b) => b.toString(16).padStart(2, "0")).join("");
 
@@ -64,7 +65,10 @@ export function handleRequest(s, address, request) {
     if (event.kind !== "sale") continue;
     for (const line of event.sale.lines) {
       const product = getProduct(s, line.id);
-      if (product) product.stock = Math.max(0, product.stock - line.qty);
+      // Profit uses this phone's cost price; a clerk phone has none.
+      delete line.cost;
+      if (product?.cost != null) line.cost = product.cost;
+      if (product) setStock(product, Math.max(0, product.stock - line.qty));
     }
   }
   clerk.events.length = Math.min(clerk.events.length, KEEP);

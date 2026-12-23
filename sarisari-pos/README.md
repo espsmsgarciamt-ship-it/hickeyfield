@@ -11,7 +11,9 @@ The starting product list comes from there; the screens and code were rewritten.
 - Your own categories
 - A "Say total" button reads the amount aloud for the customer
 - Cash sales with change and a narrow printable receipt
-- Sales report, editable store name, backup export and import
+- Reports: sales, monthly sales and profit, fast moving products, and old or expiring stock from the dates
+  entered when stock arrives
+- Editable store name, backup export and import
 - Manager (PIN) and store clerk roles; only the manager sees cost prices
 - Price list file for clerk phones, without cost prices
 - Android app: Bluetooth sync in the store. The manager's phone receives each clerk's sales, cancelled sales and

@@ -193,7 +193,7 @@ step("store name and products survive a reload");
 await page.click("#settings-btn");
 const [backup] = await Promise.all([page.waitForEvent("download"), sheet.getByRole("button", { name: "⬇ Export backup" }).click()]);
 const saved = await backup.path();
-await sheet.getByRole("button", { name: "Restock & reset sales" }).click();
+await sheet.getByRole("button", { name: "Restock all items" }).click();
 await page.click("#settings-btn");
 await page.setInputFiles("#import-file", saved);
 await signIn(page);
@@ -447,6 +447,31 @@ await boss.click("nav [data-tab=reports]");
 await boss.getByText("Ben · ₱540.00 · 3 sales").waitFor();
 if (shots) await boss.screenshot({ path: join(shots, "18-staff.png") });
 step("sales made out of range arrive later");
+
+// Monthly, fast moving and old stock.
+await boss.click("nav [data-tab=products]");
+await boss.click("[data-product='Dried Mangoes (200g)'] .main");
+await boss.getByRole("button", { name: "📦 Add stock that arrived" }).click();
+await boss.locator("#stock-qty").fill("10");
+await boss.locator("#stock-received").fill("2020-06-03");
+await boss.locator("#stock-expiry").fill("2020-07-01");
+await boss.getByRole("button", { name: "Add to stock" }).click();
+await boss.click("nav [data-tab=reports]");
+const view = boss.locator("#view-reports");
+await boss.click("[data-report=monthly]");
+await view.locator(".stat", { hasText: "Sales" }).getByText("₱540.00").waitFor();
+await view.getByText("no cost price").waitFor();
+if (shots) await boss.screenshot({ path: join(shots, "19-monthly.png") });
+await boss.click("[data-report=fast]");
+await view.getByText("3 sold").waitFor();
+await view.getByText("Not selling in these dates").waitFor();
+if (shots) await boss.screenshot({ path: join(shots, "20-fast.png") });
+await boss.click("[data-report=old]");
+await view.getByText("Received Jun 3, 2020").waitFor();
+await view.getByText("Expired Jul 1, 2020").waitFor();
+if (shots) await boss.screenshot({ path: join(shots, "21-old.png") });
+await boss.click("[data-report=sales]");
+step("monthly, fast moving and old stock reports");
 
 // Bars too damaged to decode: the camera reads the printed number instead.
 const damaged = await damagedVideo(browser, await mkdtemp(join(tmpdir(), "pos-ocr-")));

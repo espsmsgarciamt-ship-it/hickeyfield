@@ -15,6 +15,10 @@ export function cleanEvent(e) {
   if (!sale || !Array.isArray(sale.lines) || [sale.number, sale.items, sale.total, sale.cash, sale.change].some((v) => num(v) === null)) return null;
   const lines = sale.lines.map((l) => ({ id: num(l?.id), name: str(l?.name), price: num(l?.price), qty: num(l?.qty), total: num(l?.total) }));
   if (lines.some((l) => Object.values(l).includes(null))) return null;
+  lines.forEach((line, i) => {
+    const cost = num(sale.lines[i].cost);
+    if (cost !== null) line.cost = cost;
+  });
   return {
     ...base,
     sale: { number: sale.number, at: base.at, cashier: str(sale.cashier, 30), storeName: str(sale.storeName, 40), lines, items: sale.items, total: sale.total, cash: sale.cash, change: sale.change },
