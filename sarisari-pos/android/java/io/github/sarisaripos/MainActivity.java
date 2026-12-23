@@ -1,0 +1,173 @@
+package io.github.sarisaripos;
+
+import android.Manifest;
+import android.app.Activity;
+import android.content.Context;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.net.Uri;
+import android.os.Bundle;
+import android.print.PrintAttributes;
+import android.print.PrintManager;
+import android.util.Base64;
+import android.webkit.JavascriptInterface;
+import android.webkit.PermissionRequest;
+import android.webkit.ValueCallback;
+import android.webkit.WebChromeClient;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.widget.Toast;
+
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.io.OutputStream;
+
+/** Shows the web app from inside the APK, with the camera, printing and file saving it needs. */
+public class MainActivity extends Activity {
+    // The files are served under a made-up https address: the camera only works on https.
+    private static final String HOST = "appassets.androidplatform.net";
+    private static final int CAMERA = 1, PICK_FILE = 2, SAVE_FILE = 3;
+
+    private WebView web;
+    private PermissionRequest cameraRequest;
+    private ValueCallback<Uri[]> filePicked;
+    private byte[] pendingSave;
+
+    @Override
+    protected void onCreate(Bundle saved) {
+        super.onCreate(saved);
+        web = new WebView(this);
+        setContentView(web);
+
+        WebSettings settings = web.getSettings();
+        settings.setJavaScriptEnabled(true);
+        settings.setDomStorageEnabled(true);
+        settings.setMediaPlaybackRequiresUserGesture(false);
+        settings.setAllowFileAccess(false);
+        settings.setAllowContentAccess(false);
+        web.addJavascriptInterface(new Bridge(), "AndroidBridge");
+
+        web.setWebViewClient(new WebViewClient() {
+            @Override
+            public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+                Uri url = request.getUrl();
+                return HOST.equals(url.getHost()) ? asset(url.getPath()) : null;
+            }
+
+            @Override
+            @SuppressWarnings("deprecation")
+            public boolean shouldOverrideUrlLoading(WebView view, String url) {
+                // Never leave the app's own pages, so no other site can reach the bridge.
+                return !HOST.equals(Uri.parse(url).getHost());
+            }
+        });
+
+        web.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public void onPermissionRequest(PermissionRequest request) {
+                if (!HOST.equals(request.getOrigin().getHost())) {
+                    request.deny();
+                } else if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+                    grantCamera(request);
+                } else {
+                    cameraRequest = request;
+                    requestPermissions(new String[] {Manifest.permission.CAMERA}, CAMERA);
+                }
+            }
+
+            @Override
+            public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback, FileChooserParams params) {
+                if (filePicked != null) filePicked.onReceiveValue(null);
+                filePicked = callback;
+                Intent pick = new Intent(Intent.ACTION_GET_CONTENT)
+                        .addCategory(Intent.CATEGORY_OPENABLE)
+                        .setType("*/*");
+                try {
+                    startActivityForResult(pick, PICK_FILE);
+                } catch (Exception e) {
+                    filePicked = null;
+                    return false;
+                }
+                return true;
+            }
+        });
+
+        web.loadUrl("https://" + HOST + "/index.html");
+    }
+
+    private void grantCamera(PermissionRequest request) {
+        request.grant(new String[] {PermissionRequest.RESOURCE_VIDEO_CAPTURE});
+    }
+
+    private WebResourceResponse asset(String path) {
+        String name = path.startsWith("/") ? path.substring(1) : path;
+        String type = name.endsWith(".js") ? "text/javascript"
+                : name.endsWith(".css") ? "text/css"
+                : name.endsWith(".html") ? "text/html" : "text/plain";
+        try {
+            return new WebResourceResponse(type, "utf-8", getAssets().open(name));
+        } catch (IOException e) {
+            return new WebResourceResponse("text/plain", "utf-8", 404, "Not found", null,
+                    new ByteArrayInputStream(new byte[0]));
+        }
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int code, String[] permissions, int[] results) {
+        if (code != CAMERA || cameraRequest == null) return;
+        if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) grantCamera(cameraRequest);
+        else cameraRequest.deny();
+        cameraRequest = null;
+    }
+
+    @Override
+    protected void onActivityResult(int code, int result, Intent data) {
+        Uri uri = result == RESULT_OK && data != null ? data.getData() : null;
+        if (code == PICK_FILE && filePicked != null) {
+            filePicked.onReceiveValue(uri == null ? null : new Uri[] {uri});
+            filePicked = null;
+        } else if (code == SAVE_FILE) {
+            if (uri != null && pendingSave != null) {
+                try (OutputStream out = getContentResolver().openOutputStream(uri)) {
+                    out.write(pendingSave);
+                    Toast.makeText(this, "Saved", Toast.LENGTH_SHORT).show();
+                } catch (Exception e) {
+                    Toast.makeText(this, "Could not save the file", Toast.LENGTH_LONG).show();
+                }
+            }
+            pendingSave = null;
+        }
+    }
+
+    @Override
+    public void onBackPressed() {
+        web.evaluateJavascript("window.androidBack ? window.androidBack() : false", handled -> {
+            if (!"true".equals(handled)) finish();
+        });
+    }
+
+    private class Bridge {
+        @JavascriptInterface
+        public void print(String title) {
+            runOnUiThread(() -> {
+                PrintManager printer = (PrintManager) getSystemService(Context.PRINT_SERVICE);
+                printer.print(title, web.createPrintDocumentAdapter(title), new PrintAttributes.Builder().build());
+            });
+        }
+
+        @JavascriptInterface
+        public void saveFile(String name, String mime, String base64) {
+            runOnUiThread(() -> {
+                pendingSave = Base64.decode(base64, Base64.DEFAULT);
+                Intent save = new Intent(Intent.ACTION_CREATE_DOCUMENT)
+                        .addCategory(Intent.CATEGORY_OPENABLE)
+                        .setType(mime)
+                        .putExtra(Intent.EXTRA_TITLE, name);
+                startActivityForResult(save, SAVE_FILE);
+            });
+        }
+    }
+}

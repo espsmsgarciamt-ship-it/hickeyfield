@@ -1,9 +1,10 @@
 import * as S from "./store.js";
 import { h, svg, $, peso, when } from "./dom.js";
 import { eanSvg, isEan13, nextStoreCode } from "./ean.js";
-import { openScanner, setupScanner } from "./scanner.js";
+import { openScanner, closeScanner, setupScanner } from "./scanner.js";
 import { load, save, KEY } from "./storage.js";
 import { receipt } from "./receipt.js";
+import { printPage, saveBlob } from "./native.js";
 
 let { state, problem } = load();
 let tab = "products";
@@ -52,7 +53,7 @@ const field = (label, props) => h("label", { class: "f" }, label, h("input", { a
 
 function print(node) {
   $("#print").replaceChildren(node);
-  window.print();
+  printPage(state.storeName);
 }
 
 /* ---------- screens ---------- */
@@ -325,7 +326,7 @@ function savePicture(p) {
     g.fillText(p.barcode, 300, 322);
     g.font = "bold 40px sans-serif";
     g.fillText(peso(p.price), 300, 375);
-    h("a", { download: `barcode-${p.barcode}.png`, href: canvas.toDataURL("image/png") }).click();
+    canvas.toBlob((blob) => saveBlob(`barcode-${p.barcode}.png`, blob), "image/png");
   };
   image.src = "data:image/svg+xml," + encodeURIComponent(eanSvg(p.barcode, 105));
 }
@@ -400,9 +401,7 @@ function settings() {
     } }, store, cashier, h("button", { class: "btn" }, "Save")),
     h("h3", {}, "Backup"),
     button("⬇ Export backup", () => {
-      const href = URL.createObjectURL(new Blob([S.exportBackup(state)], { type: "application/json" }));
-      h("a", { href, download: `store-backup-${new Date().toISOString().slice(0, 10)}.json` }).click();
-      setTimeout(() => URL.revokeObjectURL(href), 1000);
+      saveBlob(`store-backup-${new Date().toISOString().slice(0, 10)}.json`, new Blob([S.exportBackup(state)], { type: "application/json" }));
     }, "btn alt"),
     button("⬆ Import backup", () => file.click(), "btn alt"),
     file,
@@ -434,5 +433,15 @@ setupScanner((code) => {
 window.addEventListener("storage", (e) => {
   if (e.key === KEY) { state = load().state; render(); }
 });
+// The phone's Back button: close what is open, then go to Products, then leave.
+window.androidBack = () => {
+  if ($("#scanner").open) closeScanner();
+  else if (sheet.open) close();
+  else if (tab !== "products") {
+    tab = "products";
+    render();
+  } else return false;
+  return true;
+};
 render();
 if (problem) toast(problem);

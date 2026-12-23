@@ -150,6 +150,33 @@ assert.ok(await page.locator("#view-products").isVisible());
 await shot("8-desktop");
 step("layouts fit phone and computer");
 
+// Inside the Android app, printing and saving files go through the native bridge.
+const phone = await browser.newPage({ viewport: { width: 390, height: 844 } });
+phone.on("pageerror", (e) => errors.push(e.message));
+await phone.addInitScript(() => {
+  window.calls = [];
+  window.AndroidBridge = { print: (n) => window.calls.push(["print", n]), saveFile: (...a) => window.calls.push(["save", ...a]) };
+});
+await phone.goto(url);
+await phone.click("[aria-label='Add Dried Mangoes (200g) to sale']");
+await phone.click("nav [data-tab=sale]");
+await phone.getByRole("button", { name: "Exact" }).click();
+await phone.click("#complete");
+await phone.getByRole("button", { name: "🖨 Print" }).click();
+assert.equal((await phone.evaluate(() => window.calls[0]))?.[0], "print");
+assert.equal(await phone.evaluate(() => window.androidBack()), true, "back closes the receipt");
+assert.equal(await phone.evaluate(() => document.querySelector("#sheet").open), false);
+assert.equal(await phone.evaluate(() => window.androidBack()), true, "back returns to products");
+assert.equal(await phone.evaluate(() => window.androidBack()), false, "back then leaves the app");
+await phone.click("#settings-btn");
+await phone.getByRole("button", { name: "⬇ Export backup" }).click();
+await phone.waitForFunction(() => window.calls.some((c) => c[0] === "save"));
+const [, fileName, mime, base64] = await phone.evaluate(() => window.calls.find((c) => c[0] === "save"));
+assert.match(fileName, /^store-backup-.*\.json$/);
+assert.equal(mime, "application/json");
+assert.equal(JSON.parse(Buffer.from(base64, "base64").toString("utf8")).sales.length, 1);
+step("Android bridge handles print, save and back");
+
 assert.deepEqual(errors, []);
 await browser.close();
 server.close();

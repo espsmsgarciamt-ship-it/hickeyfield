@@ -23,6 +23,12 @@ On a phone the camera only works over **https**, so host the folder on any stati
 
 Data is saved in that browser only. Use Settings → Export backup to keep a copy or move it.
 
+## Android app
+
+The APK carries the web app inside it, so it needs no hosting (Android 8 or newer).
+Build it on Ubuntu with `android/build.sh`; the script's header lists the packages and the signing key it needs.
+Never commit the signing key.
+
 ## Tests
 
     npm test          # store rules and barcodes
