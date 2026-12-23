@@ -84,6 +84,16 @@ const signIn = async (target) => {
   await target.locator("#gate").getByRole("button", { name: "Open" }).click();
   await target.locator("#gate").waitFor({ state: "hidden" });
 };
+// Note the pitch of every sound the app makes.
+await page.addInitScript(() => {
+  window.tones = [];
+  const start = OscillatorNode.prototype.start;
+  OscillatorNode.prototype.start = function (...a) {
+    window.tones.push(this.frequency.value);
+    return start.apply(this, a);
+  };
+});
+const tones = () => page.evaluate(() => window.tones.splice(0));
 await page.goto(url);
 await signIn(page);
 assert.equal(await page.locator("[data-product]").count(), 50);
@@ -108,12 +118,14 @@ await sheet.locator("[name=stock]").fill("20");
 await shot("2-add");
 await sheet.getByRole("button", { name: "Save & add to sale" }).click();
 assert.equal(await page.textContent("#total"), "₱55.00");
+assert.deepEqual(await tones(), [220], "a low buzz for a new barcode");
 step("camera reads a new barcode and the product is added");
 
 // The same barcode again goes straight into the sale.
 await page.getByRole("button", { name: "📷 Scan next item" }).click();
 await page.waitForFunction(() => document.querySelector("#total")?.textContent === "₱110.00", null, { timeout: 15000 });
 assert.equal(await page.evaluate(() => document.querySelector("video").srcObject), null, "camera is released");
+assert.deepEqual(await tones(), [1760], "a high beep for an added item");
 step("camera reads a known barcode into the sale");
 
 // A USB scanner types the digits and presses Enter.
@@ -121,6 +133,7 @@ await page.locator("body").click({ position: { x: 5, y: 200 } });
 await page.keyboard.type(CODE);
 await page.keyboard.press("Enter");
 await page.waitForFunction(() => document.querySelector("#total").textContent === "₱165.00");
+assert.deepEqual(await tones(), [1760]);
 step("keyboard scanner adds an item");
 
 await page.getByRole("button", { name: "₱200" }).click();

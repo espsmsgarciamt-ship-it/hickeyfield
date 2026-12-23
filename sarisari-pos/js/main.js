@@ -4,6 +4,7 @@ import { eanSvg, isEan13, nextStoreCode } from "./ean.js";
 import { openScanner, closeScanner, setupScanner } from "./scanner.js";
 import { load, save, KEY } from "./storage.js";
 import { receipt } from "./receipt.js";
+import { beep, buzz, unlockSound } from "./sound.js";
 import { printPage, saveBlob, shareFile } from "./native.js";
 import { showGate } from "./gate.js";
 import { THEMES, currentTheme, applyTheme } from "./theme.js";
@@ -236,9 +237,14 @@ function showReceipt(sale, justSold = false) {
 
 function sellByCode(code) {
   const product = S.findByBarcode(state, code);
-  if (!product) return productForm({ barcode: code, sell: true });
+  if (!product) {
+    buzz();
+    return productForm({ barcode: code, sell: true });
+  }
   close();
-  if (act(() => S.addToCart(state, product.id))) {
+  if (!act(() => S.addToCart(state, product.id))) buzz();
+  else {
+    beep();
     tab = "sale";
     render();
     toast(`Added: ${product.name}`);
@@ -326,7 +332,7 @@ function productForm({ id, barcode = "", sell = false, draft }) {
       h("label", { class: "f" }, "Category", select),
       code,
       h("div", { class: "two" },
-        button("📷 Scan it", () => openScanner((c) => { codeInput.value = c; }), "btn alt"),
+        button("📷 Scan it", () => openScanner((c) => { beep(); codeInput.value = c; }), "btn alt"),
         button("▮▯▮ Create a barcode", () => {
           if (codeInput.value.trim()) return toast("Clear the barcode box first.");
           codeInput.value = nextStoreCode(state.products.map((p) => p.barcode));
@@ -585,7 +591,10 @@ setupScanner((code) => {
   if (!role || $("#gate").open) return;
   if (sheet.open) {
     const box = sheet.querySelector("[name=barcode]");
-    if (box) box.value = code;
+    if (box) {
+      beep();
+      box.value = code;
+    }
     return;
   }
   $("#search").value = "";
@@ -610,5 +619,6 @@ window.androidBack = () => {
 $("#gate").addEventListener("cancel", (e) => e.preventDefault());
 document.addEventListener("keydown", (e) => { if (e.key === "Escape" && $("#gate").open) e.preventDefault(); });
 applyTheme();
+document.addEventListener("pointerdown", unlockSound);
 start();
 if (problem) toast(problem);
