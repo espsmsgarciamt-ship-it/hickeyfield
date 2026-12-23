@@ -6,6 +6,7 @@ The starting product list comes from there; the screens and code were rewritten.
 ## What it does
 
 - Scans product barcodes with a phone camera, or a USB / Bluetooth scanner, with a beep or buzz
+- The camera can stay open and add item after item; an item counts again only after it leaves the view
 - Adds a new product when the barcode is unknown (name filled from Open Food Facts when it is listed)
 - Creates barcodes for items without one, and prints stickers
 - Your own categories

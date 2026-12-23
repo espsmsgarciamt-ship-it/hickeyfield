@@ -2,17 +2,44 @@
 import { $ } from "./dom.js";
 import { createDecoder } from "./decoder.js";
 import { createDigitReader } from "./ocr.js";
+import { createRepeatGuard } from "./repeat.js";
 
 let camera = null; // { stream, timer } while scanning
 let session = 0;
 let onCode = () => {};
+let selling = false; // true when what is read goes into a sale, so scanning can go on
+let guard = createRepeatGuard();
+
+const KEEP_KEY = "sarisari_pos_keepscan";
+const keeps = () => {
+  try {
+    return localStorage.getItem(KEEP_KEY) !== "off";
+  } catch {
+    return true;
+  }
+};
+function showMode() {
+  const button = $("#scan-keep");
+  button.hidden = $("#scan-done").hidden = !selling;
+  button.textContent = `🔁 Keep scanning: ${keeps() ? "On" : "Off"}`;
+  button.setAttribute("aria-pressed", String(keeps()));
+  if (!keeps()) $("#scan-done").hidden = true;
+}
 
 const SHAPE = 4 / 3; // the same shape as the box on screen
 const DIGITS_AFTER = 1500; // give the bars a moment first
 const HINT_AFTER = 8000;
 
-export async function openScanner(callback) {
+/**
+ * @param callback called with each code. For a sale it may return a line to show, and scanning goes on.
+ * @param {{sale?: boolean}} [options]
+ */
+export async function openScanner(callback, { sale = false } = {}) {
   onCode = callback;
+  selling = sale;
+  guard = createRepeatGuard();
+  $("#scan-added").textContent = "";
+  showMode();
   const mine = ++session;
   const status = $("#scan-status");
   const video = $("#video");
@@ -47,7 +74,7 @@ export async function openScanner(callback) {
 
   const decoder = createDecoder();
   const canvas = document.createElement("canvas");
-  const started = Date.now();
+  let lastRead = Date.now(); // when something was last in view
   const digits = createDigitReader();
   let reading = false;
   let noDigits = false; // set if the text reader cannot start on this phone
@@ -55,7 +82,7 @@ export async function openScanner(callback) {
     reading = true;
     try {
       const code = await digits.read(canvas);
-      if (code && mine === session) finish(code);
+      if (code && mine === session) read(code, "digits");
     } catch (error) {
       noDigits = true;
       console.warn("Could not read the digits", error);
@@ -68,8 +95,12 @@ export async function openScanner(callback) {
     try {
       if (grab(video, canvas)) {
         const code = decoder.read(canvas);
-        if (code) return finish(code);
-        if (!reading && !noDigits && Date.now() - started > DIGITS_AFTER) {
+        if (code) {
+          lastRead = Date.now();
+          read(code, "bars");
+          if (mine !== session) return; // that read closed the scanner
+          status.textContent = "Move on to the next item";
+        } else if (!reading && !noDigits && Date.now() - lastRead > DIGITS_AFTER) {
           status.textContent = "Reading the numbers… keep the digits inside the box";
           readDigits();
         }
@@ -77,7 +108,7 @@ export async function openScanner(callback) {
     } catch (error) {
       console.warn("Could not read a frame", error);
     }
-    if (Date.now() - started > HINT_AFTER) status.textContent = "Still trying. Hold level, move a little farther so it is sharp, avoid glare, or use the light.";
+    if (Date.now() - lastRead > HINT_AFTER) status.textContent = "Still trying. Hold level, move a little farther so it is sharp, avoid glare, or use the light.";
     camera.timer = setTimeout(tick, 120);
   };
   tick();
@@ -121,19 +152,37 @@ export function closeScanner() {
   if ($("#scanner").open) $("#scanner").close();
 }
 
+/** A code from the camera. */
+function read(code, source) {
+  if (selling && keeps() && !guard(code, Date.now(), source)) return;
+  finish(code);
+}
+
 function finish(code) {
-  closeScanner();
   navigator.vibrate?.(60);
-  onCode(code.trim());
+  if (!selling || !keeps()) {
+    closeScanner();
+    return void onCode(code.trim(), false);
+  }
+  const line = onCode(code.trim(), true);
+  if (line) $("#scan-added").textContent = line;
 }
 
 export function setupScanner(onKeyboardScan) {
   $("#scan-close").addEventListener("click", closeScanner);
   $("#scanner").addEventListener("cancel", closeScanner);
+  $("#scan-done").addEventListener("click", closeScanner);
+  $("#scan-keep").addEventListener("click", () => {
+    try {
+      localStorage.setItem(KEEP_KEY, keeps() ? "off" : "on");
+    } catch { /* storage is unavailable */ }
+    showMode();
+  });
   $("#scan-manual").addEventListener("submit", (e) => {
     e.preventDefault();
     const code = $("#scan-code").value.trim();
     if (code) finish(code);
+    $("#scan-code").value = "";
   });
 
   // A scanner gun sends its digits much faster than a person types, then Enter.

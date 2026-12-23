@@ -56,6 +56,7 @@ dialog::backdrop{background:#0008}
 .frame{position:relative;width:100%;max-width:480px;margin:auto;aspect-ratio:4/3;border:3px solid var(--amber);border-radius:20px;overflow:hidden;background:#333}
 .frame video{width:100%;height:100%;object-fit:cover}.laser{position:absolute;left:12px;right:12px;top:50%;height:2px;background:#ff4d4f}
 .torch{border:1px solid #ffffff55;border-radius:12px;padding:10px 18px;color:#fff;font-weight:800;margin:0 auto}
+#scan-added{font-size:18px;font-weight:800;min-height:1.4em}#scan-done{max-width:480px;margin:0 auto;flex:none}
 #scan-manual{display:flex;gap:8px;width:100%;max-width:480px;margin:0 auto}#scan-manual .btn{width:auto;margin:0;padding:10px 18px}
 #toast{position:fixed;left:14px;right:14px;top:10px;max-width:480px;margin:auto;z-index:9;pointer-events:none}
 #toast div{background:#14231b;color:#fff;border:1px solid #ffffff33;border-radius:12px;padding:12px;font-weight:700;text-align:center}

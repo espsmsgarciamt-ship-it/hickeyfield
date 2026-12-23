@@ -311,22 +311,27 @@ function showReceipt(sale, justSold = false) {
   );
 }
 
-function sellByCode(code) {
+/** @param {boolean} [staying] the camera stays open afterwards; return the line it should show */
+function sellByCode(code, staying = false) {
   const product = S.findByBarcode(state, code);
   if (!product) {
     buzz();
-    return productForm({ barcode: code, sell: true });
+    if (staying && !isManager()) return "✗ New barcode. Ask the manager to add it.";
+    closeScanner();
+    return void productForm({ barcode: code, sell: true });
   }
   close();
-  if (!act(() => S.addToCart(state, product.id))) buzz();
-  else {
-    beep();
-    tab = "sale";
-    render();
-    toast(`Added: ${product.name}`);
+  if (!act(() => S.addToCart(state, product.id))) {
+    buzz();
+    return `✗ No more stock of ${product.name}`;
   }
+  beep();
+  tab = "sale";
+  render();
+  if (!staying) toast(`Added: ${product.name}`);
+  return `✓ ${product.name} ${peso(product.price)} · Total ${peso(S.cartTotal(state))}`;
 }
-const scan = () => openScanner(sellByCode);
+const scan = () => openScanner(sellByCode, { sale: true });
 
 /* ---------- products ---------- */
 

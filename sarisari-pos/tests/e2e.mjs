@@ -131,8 +131,27 @@ step("camera reads a new barcode and the product is added");
 // The same barcode again goes straight into the sale.
 await page.getByRole("button", { name: "📷 Scan next item" }).click();
 await page.waitForFunction(() => document.querySelector("#total")?.textContent === "₱110.00", null, { timeout: 15000 });
+// The scanner stays open, and the item still in view is not added again.
+await page.waitForTimeout(5000);
+assert.equal(await page.textContent("#total"), "₱110.00", "one item held in view counts once");
+assert.equal(await page.isVisible("#scanner"), true);
+assert.match(await page.textContent("#scan-added"), /✓ Sample Crackers 250g ₱55\.00 · Total ₱110\.00/);
+await shot("2b-keep-scanning");
+await page.click("#scan-done");
 assert.equal(await page.evaluate(() => document.querySelector("video").srcObject), null, "camera is released");
-assert.deepEqual(await tones(), [1760], "a high beep for an added item");
+assert.deepEqual(await tones(), [1760], "a high beep for an added item, once");
+// Switched off, it closes after one item, and the choice is remembered.
+await page.click("#scan-btn");
+await page.click("#scan-keep");
+await page.locator("#scanner").waitFor({ state: "hidden", timeout: 15000 });
+assert.equal(await page.textContent("#total"), "₱165.00");
+await page.click("#scan-btn");
+assert.match(await page.textContent("#scan-keep"), /Off/);
+await page.locator("#scanner").waitFor({ state: "hidden", timeout: 15000 });
+assert.equal(await page.textContent("#total"), "₱220.00");
+await page.click("[aria-label='Less Sample Crackers 250g']");
+await page.click("[aria-label='Less Sample Crackers 250g']");
+await tones();
 step("camera reads a known barcode into the sale");
 
 // A USB scanner types the digits and presses Enter.
