@@ -30,7 +30,7 @@ export function createReportView(app) {
       all.map((m) => h("option", { value: m }, monthName(m))));
     select.value = choice.month;
     const m = R.monthly(state, choice.month);
-    const profitText = m.items     const m = R.monthly(state, choice.month);    const m = R.monthly(state, choice.month); m.withoutCost === m.items ? "—" : peso(m.profit);
+    const profitText = m.items && m.withoutCost === m.items ? "—" : peso(m.profit);
     const stats = () => h("div", { class: "stats" }, stat("Sales", peso(m.total)), stat("Profit", profitText), stat("Transactions", String(m.count)), stat("Items sold", String(m.items)));
     const missing = () => m.withoutCost > 0 && h("p", { class: "note" }, `Profit leaves out ${m.withoutCost} items that have no cost price.`);
     const paper = () => h("div", { class: "receipt" }, ...present([
