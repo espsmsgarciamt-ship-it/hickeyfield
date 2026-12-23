@@ -49,7 +49,7 @@ export function applyReply(current, reply) {
 /** @param {string} address the other phone's Bluetooth address, as reported by Android */
 export function handleRequest(s, address, request) {
   if (request?.type !== "sync" || !Array.isArray(request.events)) return { status: "error" };
-  const clerk = (s.staff[address] ??= { name: "", allowed: false, lastSeen: "", events: [] });
+  const clerk = s.staff[address] || (s.staff[address] = { name: "", allowed: false, lastSeen: "", events: [] });
   clerk.name = str(request.name, 30) || "Clerk";
   clerk.lastSeen = new Date().toISOString();
   if (!clerk.allowed) return { status: "waiting" };

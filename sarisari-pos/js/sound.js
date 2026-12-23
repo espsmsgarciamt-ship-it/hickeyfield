@@ -4,7 +4,7 @@ let audio = null;
 /** Call from a tap: phones only let a page make sound after one. */
 export function unlockSound() {
   try {
-    audio ??= new AudioContext();
+    audio = audio || new AudioContext();
     audio.resume();
   } catch { /* no sound on this device */ }
 }

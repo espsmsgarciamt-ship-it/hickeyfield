@@ -114,7 +114,8 @@ export function addStock(s, id, { qty, received, expiry }) {
   if (!n) throw new Error("Enter how many arrived.");
   if (!isDay(received)) throw new Error("Enter the date received.");
   if (expiry && !isDay(expiry)) throw new Error("Enter a valid expiry date.");
-  (product.batches ??= []).push({ received, expiry: expiry || "", left: n });
+  product.batches = product.batches || [];
+  product.batches.push({ received, expiry: expiry || "", left: n });
   product.stock += n;
   product.restock = Math.max(product.restock, product.stock);
   return product;

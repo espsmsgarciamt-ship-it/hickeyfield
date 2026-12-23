@@ -15,7 +15,7 @@ function loadScript(src) {
 
 /** Loaded the first time it is needed: it is several megabytes. */
 function worker() {
-  starting ??= (async () => {
+  starting = starting || (async () => {
     await loadScript("vendor/ocr/tesseract.min.js");
     const path = new URL("vendor/ocr/", document.baseURI).href;
     const w = await window.Tesseract.createWorker("eng", 1, {
