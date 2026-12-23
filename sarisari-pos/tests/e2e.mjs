@@ -470,6 +470,16 @@ await boss.click("[data-report=old]");
 await view.getByText("Received Jun 3, 2020").waitFor();
 await view.getByText("Expired Jul 1, 2020").waitFor();
 if (shots) await boss.screenshot({ path: join(shots, "21-old.png") });
+// Every report tab fits on narrow phones, and the button does not crowd the date below it.
+for (const width of [390, 360, 320]) {
+  await boss.setViewportSize({ width, height: 844 });
+  const cut = await view.locator("[data-report]").evaluateAll((tabs) =>
+    tabs.filter((t) => t.getBoundingClientRect().right > t.parentElement.getBoundingClientRect().right + 0.5).map((t) => t.textContent));
+  assert.deepEqual(cut, [], `tabs cut off at ${width}px`);
+}
+await boss.setViewportSize({ width: 390, height: 844 });
+const gap = await view.evaluate((v) => v.querySelector("label.f").getBoundingClientRect().top - v.querySelector(".btn").getBoundingClientRect().bottom);
+assert.ok(gap >= 8, `gap under the add button: ${gap}px`);
 await boss.click("[data-report=sales]");
 step("monthly, fast moving and old stock reports");
 

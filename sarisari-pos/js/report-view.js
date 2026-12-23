@@ -89,7 +89,7 @@ export function createReportView(app) {
       const body = { sales, monthly: () => monthly(state), fast: () => fastMoving(state), old: () => oldStock(state) }[tab]();
       return present([
         h("h2", {}, "Reports"),
-        h("div", { class: "chips" }, TABS.map(([id, label]) => app.button(label, () => { tab = id; app.render(); }, `chip${tab === id ? " on" : ""}`, { "data-report": id }))),
+        h("div", { class: "tabs" }, TABS.map(([id, label]) => app.button(label, () => { tab = id; app.render(); }, `chip${tab === id ? " on" : ""}`, { "data-report": id }))),
         body,
       ]);
     },

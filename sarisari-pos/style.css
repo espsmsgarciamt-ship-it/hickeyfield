@@ -15,6 +15,8 @@ input,select{width:100%;background:var(--card);border:1px solid var(--line);bord
 .top button{font-size:22px;background:#ffffff22;border-radius:12px;width:44px;height:44px;flex:none}
 main{max-width:640px;margin:0 auto}.view{padding:14px}
 .chips{display:flex;gap:7px;margin:11px 0;overflow-x:auto;padding-bottom:2px}
+.tabs{display:flex;flex-wrap:wrap;gap:6px;margin:11px 0}.tabs .chip{flex:1 0 auto;padding:8px 8px}
+#view-reports>.btn{margin-bottom:12px}
 .chip{flex:none;font-size:13px;font-weight:800;padding:7px 14px;border-radius:20px;background:var(--card);border:1px solid var(--line)}
 .chip.on{background:var(--fill);color:#fff;border-color:transparent}.chip.add{border:2px dashed var(--accent);color:var(--accent)}
 .row{display:flex;align-items:center;gap:10px;background:var(--card);border-radius:14px;padding:11px;margin-bottom:8px;box-shadow:0 1px 3px #0000000d}
