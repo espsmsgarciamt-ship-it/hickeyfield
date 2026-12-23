@@ -61,6 +61,11 @@ await signIn(page);
 assert.equal(await page.locator("[data-product]").count(), 50);
 const addBox = await page.locator("#add-product").boundingBox();
 assert.ok(addBox && addBox.y + addBox.height < 500, "Add product is visible without scrolling");
+await page.click("[aria-label='Remove Banana Chips (200g)']");
+assert.equal(await page.locator("[data-product]").count(), 49);
+await page.evaluate(() => localStorage.removeItem("sarisari_pos_v2"));
+await page.reload();
+await signIn(page);
 await shot("1-products");
 
 // Unknown barcode from the camera opens the add form with the name filled in.
@@ -205,7 +210,7 @@ await page.keyboard.press("Escape");
 assert.ok(await page.locator("#gate").isVisible(), "sign-in cannot be dismissed");
 await shot("9-gate");
 await page.locator("#gate").getByRole("button", { name: /Store clerk/ }).click();
-for (const hidden of ["#add-product", "nav [data-tab=reports]", "[aria-label='New category']"]) assert.equal(await page.isVisible(hidden), false, hidden);
+for (const hidden of ["#add-product", "[aria-label^='Remove '] >> nth=0", "nav [data-tab=reports]", "[aria-label='New category']"]) assert.equal(await page.isVisible(hidden), false, hidden);
 await page.locator("[data-product] .main").first().click();
 assert.equal(await sheet.isVisible(), false, "no editing");
 await page.locator("body").click({ position: { x: 5, y: 200 } });

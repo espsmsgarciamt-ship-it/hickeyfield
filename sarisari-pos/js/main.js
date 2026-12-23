@@ -96,9 +96,17 @@ function renderProducts() {
           h("span", { class: "ico" }, S.getCategory(state, p.category).icon),
           h("span", { class: "grow" }, h("b", {}, p.name), h("small", {}, p.stock ? `${p.stock} in stock` : "Out of stock"))),
         h("span", { class: "price" }, peso(p.price)),
-        button("+", () => act(() => { S.addToCart(state, p.id); toast(`Added: ${p.name}`); }), "plus", { "aria-label": `Add ${p.name} to sale`, disabled: !p.stock }))),
+        button("+", () => act(() => { S.addToCart(state, p.id); toast(`Added: ${p.name}`); }), "plus", { "aria-label": `Add ${p.name} to sale`, disabled: !p.stock }),
+        isManager() && button("🗑", () => removeProduct(p), "icon-btn", { "aria-label": `Remove ${p.name}` }))),
   );
   if (!list.length) $("#product-list").append(h("p", { class: "empty" }, "No products found."));
+}
+
+function removeProduct(p) {
+  if (confirm(`Remove ${p.name}?`) && act(() => S.deleteProduct(state, p.id))) {
+    close();
+    toast(`Removed: ${p.name}`);
+  }
 }
 
 function renderSale() {
@@ -282,9 +290,7 @@ function productForm({ id, barcode = "", sell = false, draft }) {
         }, "btn alt")),
       h("button", { class: "btn" }, sell ? "Save & add to sale" : "Save product"),
       product && isEan13(product.barcode) && button("Barcode & stickers", () => showLabel(product), "btn alt"),
-      product && button("Delete product", () => {
-        if (confirm(`Delete ${product.name}?`) && act(() => S.deleteProduct(state, product.id))) close();
-      }, "btn danger"),
+      product && button("Remove product", () => removeProduct(product), "btn danger"),
       button("Cancel", close, "ghost")),
   );
 
