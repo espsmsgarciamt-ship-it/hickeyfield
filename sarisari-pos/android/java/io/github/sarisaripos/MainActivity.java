@@ -11,6 +11,7 @@ import android.net.Uri;
 import android.os.Bundle;
 import android.print.PrintAttributes;
 import android.print.PrintManager;
+import android.speech.tts.TextToSpeech;
 import android.util.Base64;
 import android.webkit.JavascriptInterface;
 import android.webkit.PermissionRequest;
@@ -28,6 +29,7 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
+import java.util.Locale;
 
 /** Shows the web app from inside the APK, with the camera, printing and file saving it needs. */
 public class MainActivity extends Activity {
@@ -39,6 +41,8 @@ public class MainActivity extends Activity {
     private PermissionRequest cameraRequest;
     private ValueCallback<Uri[]> filePicked;
     private byte[] pendingSave;
+    private TextToSpeech voice;
+    private boolean voiceReady;
 
     @Override
     protected void onCreate(Bundle saved) {
@@ -53,6 +57,11 @@ public class MainActivity extends Activity {
         settings.setAllowFileAccess(false);
         settings.setAllowContentAccess(false);
         web.addJavascriptInterface(new Bridge(), "AndroidBridge");
+
+        voice = new TextToSpeech(this, status -> {
+            voiceReady = status == TextToSpeech.SUCCESS;
+            if (voiceReady) voice.setLanguage(Locale.US);
+        });
 
         web.setWebViewClient(new WebViewClient() {
             @Override
@@ -148,6 +157,12 @@ public class MainActivity extends Activity {
     }
 
     @Override
+    protected void onDestroy() {
+        if (voice != null) voice.shutdown();
+        super.onDestroy();
+    }
+
+    @Override
     public void onBackPressed() {
         web.evaluateJavascript("window.androidBack ? window.androidBack() : false", handled -> {
             if (!"true".equals(handled)) finish();
@@ -160,6 +175,15 @@ public class MainActivity extends Activity {
             runOnUiThread(() -> {
                 PrintManager printer = (PrintManager) getSystemService(Context.PRINT_SERVICE);
                 printer.print(title, web.createPrintDocumentAdapter(title), new PrintAttributes.Builder().build());
+            });
+        }
+
+        @JavascriptInterface
+        public void speak(String sentence) {
+            runOnUiThread(() -> {
+                if (voiceReady && voice.speak(sentence, TextToSpeech.QUEUE_FLUSH, null, "total") == TextToSpeech.SUCCESS) return;
+                Toast.makeText(MainActivity.this, "No voice on this phone. Check Text-to-speech in Settings.",
+                        Toast.LENGTH_LONG).show();
             });
         }
 

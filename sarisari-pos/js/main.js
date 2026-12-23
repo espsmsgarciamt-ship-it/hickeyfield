@@ -5,6 +5,7 @@ import { openScanner, closeScanner, setupScanner } from "./scanner.js";
 import { load, save, KEY } from "./storage.js";
 import { receipt } from "./receipt.js";
 import { beep, buzz, unlockSound } from "./sound.js";
+import { speak, totalSentence } from "./speech.js";
 import { printPage, saveBlob, shareFile } from "./native.js";
 import { showGate } from "./gate.js";
 import { THEMES, currentTheme, applyTheme } from "./theme.js";
@@ -147,6 +148,7 @@ function renderSale() {
         h("b", { class: "price" }, peso(l.total)),
         button("✕", () => removeLine(l), "drop", { "aria-label": `Take off ${l.name}` }))),
     h("div", { class: "total" }, h("span", {}, "Total"), h("b", { id: "total" }, peso(total))),
+    button("🔊 Say total", () => speak(totalSentence(total)) || toast("This device has no voice."), "btn alt", { id: "say-total" }),
     h("label", { class: "f" }, "Cash received (₱)", input),
     h("div", { class: "chips" }, quick.map(([label, value]) => button(label, () => { input.value = value; update(); }, "chip"))),
     h("div", { class: "change" }, h("span", {}, "Change"), change),

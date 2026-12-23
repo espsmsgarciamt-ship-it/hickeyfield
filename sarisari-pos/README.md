@@ -9,6 +9,7 @@ The starting product list comes from there; the screens and code were rewritten.
 - Adds a new product when the barcode is unknown (name filled from Open Food Facts when it is listed)
 - Creates barcodes for items without one, and prints stickers
 - Your own categories
+- A "Say total" button reads the amount aloud for the customer
 - Cash sales with change and a narrow printable receipt
 - Sales report, editable store name, backup export and import
 - Manager (PIN) and store clerk roles; only the manager sees cost prices

@@ -215,12 +215,14 @@ const phone = await browser.newPage({ viewport: { width: 390, height: 844 } });
 phone.on("pageerror", (e) => errors.push(e.message));
 await phone.addInitScript(() => {
   window.calls = [];
-  window.AndroidBridge = { print: (n) => window.calls.push(["print", n]), saveFile: (...a) => window.calls.push(["save", ...a]) };
+  window.AndroidBridge = { speak: (t) => window.calls.push(["speak", t]), print: (n) => window.calls.push(["print", n]), saveFile: (...a) => window.calls.push(["save", ...a]) };
 });
 await phone.goto(url);
 await signIn(phone);
 await phone.click("[aria-label='Add Dried Mangoes (200g) to sale']");
 await phone.click("nav [data-tab=sale]");
+await phone.click("#say-total");
+assert.deepEqual(await phone.evaluate(() => window.calls.splice(0)), [["speak", "Your total is 180 pesos."]]);
 await phone.getByRole("button", { name: "Exact" }).click();
 await phone.click("#complete");
 await phone.getByRole("button", { name: "🖨 Print" }).click();
