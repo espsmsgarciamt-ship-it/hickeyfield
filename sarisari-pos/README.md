@@ -1,0 +1,31 @@
+# Sari-Sari Store POS with barcode scanning
+
+Based on [sarisari-store-pos](https://github.com/Zula-stdnt/sarisari-store-pos) by Zuriel Anthony Villaluna (MIT, see `LICENSE`).
+The starting product list comes from there; the screens and code were rewritten.
+
+## What it does
+
+- Scans product barcodes with a phone camera, or a USB / Bluetooth scanner
+- Adds a new product when the barcode is unknown (name filled from Open Food Facts when it is listed)
+- Creates barcodes for items without one, and prints stickers
+- Your own categories
+- Cash sales with change and a narrow printable receipt
+- Sales report, editable store name, backup export and import
+
+## Run it
+
+No build step. On a computer:
+
+    npm start        # then open http://localhost:8080
+
+On a phone the camera only works over **https**, so host the folder on any static host
+(GitHub Pages, Netlify, Cloudflare Pages).
+
+Data is saved in that browser only. Use Settings → Export backup to keep a copy or move it.
+
+## Tests
+
+    npm test          # store rules and barcodes
+    npm run test:e2e  # the app in Chromium with a fake camera (needs Playwright)
+
+`vendor/zxing.min.js` is [@zxing/library](https://github.com/zxing-js/library) 0.23.0 (Apache-2.0, see `vendor/zxing.LICENSE`).

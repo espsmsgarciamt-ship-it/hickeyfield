@@ -1,0 +1,156 @@
+// Drives the real app in Chromium. The "camera" plays a video of a barcode.
+// Needs Playwright: npm i -D playwright, or use a global install.
+import { createServer } from "node:http";
+import { readFile, writeFile, mkdtemp } from "node:fs/promises";
+import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
+import { join, extname, normalize } from "node:path";
+import assert from "node:assert/strict";
+import { eanModules } from "../js/ean.js";
+
+const { chromium } = createRequire(import.meta.url)("playwright");
+const root = new URL("..", import.meta.url).pathname;
+const shots = process.env.SHOTS;
+const CODE = "4800016644931";
+
+async function barcodeVideo(dir) {
+  const W = 640, H = 480, k = 4, bars = eanModules(CODE), left = (W - bars.length * k) / 2;
+  const luma = Buffer.alloc(W * H, 255);
+  for (let y = 150; y < 330; y++) for (let x = 0; x < bars.length * k; x++) if (bars[Math.floor(x / k)] === "1") luma[y * W + left + x] = 0;
+  const frame = Buffer.concat([Buffer.from("FRAME\n"), luma, Buffer.alloc((W * H) / 2, 128)]);
+  const path = join(dir, "barcode.y4m");
+  await writeFile(path, Buffer.concat([Buffer.from(`YUV4MPEG2 W${W} H${H} F10:1 Ip A1:1 C420jpeg\n`), ...Array(10).fill(frame)]));
+  return path;
+}
+
+const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css" };
+const server = createServer(async (req, res) => {
+  const path = normalize(new URL(req.url, "http://x").pathname).replace(/\/$/, "/index.html");
+  try {
+    const body = await readFile(join(root, path));
+    res.writeHead(200, { "content-type": types[extname(path)] ?? "text/plain" }).end(body);
+  } catch {
+    res.writeHead(404).end();
+  }
+}).listen(0);
+await new Promise((r) => server.once("listening", r));
+const url = `http://localhost:${server.address().port}/`;
+
+const video = await barcodeVideo(await mkdtemp(join(tmpdir(), "pos-")));
+const browser = await chromium.launch({ args: ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream", `--use-file-for-fake-video-capture=${video}`] });
+const page = await browser.newPage({ viewport: { width: 390, height: 844 }, permissions: ["camera"] });
+const errors = [];
+page.on("pageerror", (e) => errors.push(e.message));
+page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
+page.on("dialog", (d) => d.accept());
+await page.route("**/*openfoodfacts*/**", (r) => r.fulfill({ json: { product: { product_name: "Sample Crackers", quantity: "250g" } } }));
+await page.route("**/fonts.googleapis.com/**", (r) => r.fulfill({ contentType: "text/css", body: "" }));
+const shot = async (name) => shots && page.screenshot({ path: join(shots, `${name}.png`) });
+const sheet = page.locator("#sheet");
+const step = (name) => console.log("ok -", name);
+
+await page.goto(url);
+assert.equal(await page.locator("[data-product]").count(), 50);
+await shot("1-products");
+
+// Unknown barcode from the camera opens the add form with the name filled in.
+await page.click("#scan-btn");
+await sheet.getByRole("heading", { name: "Add product" }).waitFor({ timeout: 15000 });
+assert.equal(await sheet.locator("[name=barcode]").inputValue(), CODE);
+await page.waitForFunction(() => document.querySelector("[name=name]").value === "Sample Crackers 250g");
+await sheet.locator("[name=price]").fill("55");
+await sheet.locator("[name=stock]").fill("20");
+await shot("2-add");
+await sheet.getByRole("button", { name: "Save & add to sale" }).click();
+assert.equal(await page.textContent("#total"), "₱55.00");
+step("camera reads a new barcode and the product is added");
+
+// The same barcode again goes straight into the sale.
+await page.getByRole("button", { name: "📷 Scan next item" }).click();
+await page.waitForFunction(() => document.querySelector("#total")?.textContent === "₱110.00", null, { timeout: 15000 });
+assert.equal(await page.evaluate(() => document.querySelector("video").srcObject), null, "camera is released");
+step("camera reads a known barcode into the sale");
+
+// A USB scanner types the digits and presses Enter.
+await page.locator("body").click({ position: { x: 5, y: 200 } });
+await page.keyboard.type(CODE);
+await page.keyboard.press("Enter");
+await page.waitForFunction(() => document.querySelector("#total").textContent === "₱165.00");
+step("keyboard scanner adds an item");
+
+await page.getByRole("button", { name: "₱200" }).click();
+assert.equal(await page.textContent("#change"), "₱35.00");
+await shot("3-sale");
+await page.click("#complete");
+assert.match(await sheet.locator(".receipt").innerText(), /SALES RECEIPT[\s\S]*Sample Crackers 250g[\s\S]*3 × 55\.00[\s\S]*35\.00/);
+await shot("4-receipt");
+await sheet.getByRole("button", { name: "New sale" }).click();
+step("sale completes with change and a receipt");
+
+// New category, then a product with a created barcode and stickers.
+await page.click("[aria-label='New category']");
+await sheet.getByLabel("Name").fill("Toiletries");
+await sheet.getByRole("button", { name: "Save category" }).click();
+await page.click("#add-product");
+await sheet.locator("[name=name]").fill("<img src=x onerror=alert(1)> Sugar");
+await sheet.locator("[name=price]").fill("25");
+await sheet.locator("[name=stock]").fill("40");
+await sheet.locator("[name=category]").selectOption({ label: "📦 Others" });
+await sheet.locator("[name=category]").selectOption("__new");
+await sheet.getByLabel("Name").fill("Repacked");
+await sheet.getByRole("button", { name: "Save category" }).click();
+assert.equal(await sheet.locator("[name=name]").inputValue(), "<img src=x onerror=alert(1)> Sugar", "form is kept");
+await sheet.getByRole("button", { name: "▮▯▮ Create a barcode" }).click();
+const made = await sheet.locator("[name=barcode]").inputValue();
+assert.match(made, /^20\d{11}$/);
+await sheet.getByRole("button", { name: "Save product" }).click();
+await sheet.getByRole("button", { name: "🖨 Print stickers" }).waitFor();
+await shot("5-barcode");
+const [download] = await Promise.all([page.waitForEvent("download"), sheet.getByRole("button", { name: "⬇ Save as picture" }).click()]);
+assert.equal(download.suggestedFilename(), `barcode-${made}.png`);
+await sheet.getByRole("button", { name: "🖨 Print stickers" }).click();
+assert.equal(await sheet.locator(".sticker").count(), 12);
+await page.evaluate(() => (window.print = () => {}));
+await sheet.getByRole("button", { name: "🖨 Print 12 stickers" }).click();
+assert.equal(await page.locator("#print .sticker").count(), 12);
+await shot("6-stickers");
+await sheet.getByRole("button", { name: "Back" }).click();
+await sheet.getByRole("button", { name: "Done" }).click();
+assert.equal(await page.locator("main img").count(), 0, "names are never run as markup");
+step("categories, created barcode, stickers and picture");
+
+await page.getByRole("button", { name: "Manage" }).click();
+await sheet.getByRole("button", { name: "Delete Repacked" }).click();
+await sheet.getByRole("button", { name: "Close" }).click();
+
+await page.click("#settings-btn");
+await sheet.getByLabel("Store name").fill("Tindahan ni Maria");
+await sheet.getByRole("button", { name: "Save" }).click();
+await page.reload();
+assert.equal(await page.textContent("#store-name"), "Tindahan ni Maria");
+assert.equal(await page.locator("[data-product]").count(), 52);
+step("store name and products survive a reload");
+
+await page.click("#settings-btn");
+const [backup] = await Promise.all([page.waitForEvent("download"), sheet.getByRole("button", { name: "⬇ Export backup" }).click()]);
+const saved = await backup.path();
+await sheet.getByRole("button", { name: "Restock & reset sales" }).click();
+await page.click("#settings-btn");
+await page.setInputFiles("#import-file", saved);
+await page.click("nav [data-tab=reports]");
+await page.locator("#view-reports").getByText("Sale #1").waitFor();
+await shot("7-reports");
+step("backup restores sales");
+
+await page.click("nav [data-tab=products]");
+assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390, "no sideways scroll on a phone");
+await page.setViewportSize({ width: 1280, height: 800 });
+assert.ok(await page.locator("#view-sale").isVisible());
+assert.ok(await page.locator("#view-products").isVisible());
+await shot("8-desktop");
+step("layouts fit phone and computer");
+
+assert.deepEqual(errors, []);
+await browser.close();
+server.close();
+console.log("All browser checks passed.");

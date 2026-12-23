@@ -1,0 +1,235 @@
+// All store rules. Pure functions over one plain state object, so they can be tested.
+import { SEED_PRODUCTS } from "./seed.js";
+
+export const OTHERS = "others";
+const SEED_CATEGORIES = [
+  ["snacks", "Snacks", "🍿"],
+  ["beverages", "Drinks", "🥤"],
+  ["pantry", "Pantry", "🧂"],
+  ["bakery-grains", "Grains & Bakery", "🍞"],
+  ["fresh-frozen", "Fresh & Frozen", "🐟"],
+  ["native-delicacies", "Native Delicacies", "🍡"],
+  [OTHERS, "Others", "📦"],
+];
+
+export function createState() {
+  return {
+    version: 1,
+    storeName: "Tindahan ni Aling Neneng",
+    cashier: "Aling Neneng",
+    categories: SEED_CATEGORIES.map(([id, name, icon]) => ({ id, name, icon })),
+    products: SEED_PRODUCTS.map(([id, name, price, stock, category]) => ({
+      id, name, price, stock, restock: stock, category, barcode: "",
+    })),
+    cart: [],
+    sales: [],
+    nextProductId: 1 + Math.max(...SEED_PRODUCTS.map((p) => p[0])),
+    nextSaleNumber: 1,
+  };
+}
+
+// Money is added up in centavos so that 0.1 × 3 is exactly 0.30.
+const cents = (n) => Math.round(n * 100);
+const money = (c) => c / 100;
+
+const text = (v, what, max = 80) => {
+  const out = String(v ?? "").trim().slice(0, max);
+  if (!out) throw new Error(`Enter a ${what}.`);
+  return out;
+};
+const amount = (v, what) => {
+  const n = Number(v);
+  if (String(v ?? "").trim() === "" || !Number.isFinite(n) || n < 0 || n > 1e7) throw new Error(`Enter a valid ${what}.`);
+  return n;
+};
+const count = (v, what) => {
+  const n = amount(v, what);
+  if (!Number.isInteger(n)) throw new Error(`Enter a whole number for ${what}.`);
+  return n;
+};
+
+export const getProduct = (s, id) => s.products.find((p) => p.id === id);
+export const getCategory = (s, id) => s.categories.find((c) => c.id === id) ?? s.categories.find((c) => c.id === OTHERS);
+export const findByBarcode = (s, code) => {
+  const clean = String(code ?? "").trim();
+  return clean ? s.products.find((p) => p.barcode === clean) : undefined;
+};
+
+export function filterProducts(s, query = "", category = "all") {
+  const q = query.trim().toLowerCase();
+  return s.products.filter(
+    (p) => (category === "all" || p.category === category) && (!q || p.name.toLowerCase().includes(q) || p.barcode.includes(q)),
+  );
+}
+
+/** Creates a product, or updates it when input.id names one. */
+export function saveProduct(s, input) {
+  const existing = input.id == null ? undefined : getProduct(s, input.id);
+  const barcode = String(input.barcode ?? "").trim().slice(0, 64);
+  const owner = findByBarcode(s, barcode);
+  if (owner && owner !== existing) throw new Error(`That barcode already belongs to ${owner.name}.`);
+  const stock = count(input.stock, "stock");
+  const fields = {
+    name: text(input.name, "product name"),
+    price: money(cents(amount(input.price, "price"))),
+    stock,
+    category: getCategory(s, input.category).id,
+    barcode,
+  };
+  if (existing) {
+    // A new stock count also becomes the level that "Restock" returns to.
+    if (stock !== existing.stock) existing.restock = stock;
+    return Object.assign(existing, fields);
+  }
+  const product = { id: s.nextProductId++, ...fields, restock: stock };
+  s.products.push(product);
+  return product;
+}
+
+export function deleteProduct(s, id) {
+  s.products = s.products.filter((p) => p.id !== id);
+  s.cart = s.cart.filter((l) => l.id !== id);
+}
+
+export function saveCategory(s, { id, name, icon }) {
+  const clean = text(name, "category name", 30);
+  if (s.categories.some((c) => c.id !== id && c.name.toLowerCase() === clean.toLowerCase())) {
+    throw new Error("A category with that name already exists.");
+  }
+  const existing = s.categories.find((c) => c.id === id);
+  const mark = String(icon || "📦").slice(0, 8);
+  if (existing) return Object.assign(existing, { name: clean, icon: mark });
+  const category = { id: `c-${Date.now().toString(36)}-${s.categories.length}`, name: clean, icon: mark };
+  s.categories.splice(s.categories.findIndex((c) => c.id === OTHERS), 0, category);
+  return category;
+}
+
+export function deleteCategory(s, id) {
+  if (id === OTHERS) throw new Error("The Others category cannot be deleted.");
+  s.categories = s.categories.filter((c) => c.id !== id);
+  for (const p of s.products) if (p.category === id) p.category = OTHERS;
+}
+
+export function setQty(s, id, qty) {
+  const product = getProduct(s, id);
+  if (!product) throw new Error("Product not found.");
+  if (qty <= 0) {
+    s.cart = s.cart.filter((l) => l.id !== id);
+    return;
+  }
+  if (!Number.isInteger(qty)) throw new Error("Quantity must be a whole number.");
+  if (qty > product.stock) throw new Error(`Not enough stock: only ${product.stock} of ${product.name}.`);
+  const line = s.cart.find((l) => l.id === id);
+  if (line) line.qty = qty;
+  else s.cart.push({ id, qty });
+}
+
+export const addToCart = (s, id, qty = 1) => setQty(s, id, (s.cart.find((l) => l.id === id)?.qty ?? 0) + qty);
+
+export function cartLines(s) {
+  return s.cart.map(({ id, qty }) => {
+    const { name, price } = getProduct(s, id);
+    return { id, name, price, qty, total: money(cents(price) * qty) };
+  });
+}
+export const cartTotal = (s) => money(cartLines(s).reduce((a, l) => a + cents(l.total), 0));
+export const cartCount = (s) => s.cart.reduce((a, l) => a + l.qty, 0);
+
+export function checkout(s, cash) {
+  if (!s.cart.length) throw new Error("The sale is empty.");
+  const total = cartTotal(s);
+  const paid = Number(cash);
+  if (!Number.isFinite(paid) || cents(paid) < cents(total)) throw new Error("The cash received is less than the total.");
+  if (paid > 1e7) throw new Error("The cash received is too large.");
+  for (const l of s.cart) {
+    const p = getProduct(s, l.id);
+    if (l.qty > p.stock) throw new Error(`Not enough stock: only ${p.stock} of ${p.name}.`);
+  }
+  const sale = {
+    number: s.nextSaleNumber++,
+    at: new Date().toISOString(),
+    cashier: s.cashier,
+    storeName: s.storeName,
+    lines: cartLines(s),
+    items: cartCount(s),
+    total,
+    cash: paid,
+    change: money(cents(paid) - cents(total)),
+  };
+  for (const l of s.cart) getProduct(s, l.id).stock -= l.qty;
+  s.sales.unshift(sale);
+  s.cart = [];
+  return sale;
+}
+
+export function report(s) {
+  const sold = new Map();
+  for (const sale of s.sales) for (const l of sale.lines) sold.set(l.name, (sold.get(l.name) ?? 0) + l.qty);
+  const best = [...sold].sort((a, b) => b[1] - a[1])[0];
+  return { revenue: money(s.sales.reduce((a, x) => a + cents(x.total), 0)), count: s.sales.length, best: best ? { name: best[0], qty: best[1] } : null };
+}
+
+export function restockAndReset(s) {
+  for (const p of s.products) p.stock = p.restock;
+  s.cart = [];
+  s.sales = [];
+  s.nextSaleNumber = 1;
+}
+
+export function saveSettings(s, { storeName, cashier }) {
+  const name = text(storeName, "store name", 40);
+  const who = text(cashier, "cashier name", 30);
+  s.storeName = name;
+  s.cashier = who;
+}
+
+export const exportBackup = (s) => JSON.stringify(s, null, 2);
+
+/** Reads a backup file or saved data. Everything in it is checked, since a file can hold anything. */
+export function parseBackup(json) {
+  const bad = () => new Error("That file is not a valid backup.");
+  try {
+    const d = JSON.parse(json);
+    const s = createState();
+    s.categories = [];
+    s.products = [];
+    saveSettings(s, d);
+    for (const c of d.categories) {
+      const id = text(c.id, "category id", 60);
+      s.categories.push({ id, name: text(c.name, "category name", 30), icon: String(c.icon || "📦").slice(0, 8) });
+    }
+    if (!s.categories.some((c) => c.id === OTHERS)) s.categories.push({ id: OTHERS, name: "Others", icon: "📦" });
+    const ids = new Set();
+    for (const p of d.products) {
+      const id = count(p.id, "id");
+      if (ids.has(id)) throw bad();
+      ids.add(id);
+      s.products.push({
+        id,
+        name: text(p.name, "product name"),
+        price: amount(p.price, "price"),
+        stock: count(p.stock, "stock"),
+        restock: count(p.restock, "stock"),
+        category: getCategory(s, p.category).id,
+        barcode: String(p.barcode ?? "").slice(0, 64),
+      });
+    }
+    s.cart = d.cart.filter((l) => ids.has(l.id) && Number.isInteger(l.qty) && l.qty > 0).map(({ id, qty }) => ({ id, qty }));
+    s.sales = d.sales.map((x) => ({
+      number: count(x.number, "number"),
+      at: text(x.at, "date", 40),
+      cashier: String(x.cashier ?? "").slice(0, 30),
+      storeName: String(x.storeName ?? s.storeName).slice(0, 40),
+      lines: x.lines.map((l) => ({ id: count(l.id, "id"), name: text(l.name, "name"), price: amount(l.price, "price"), qty: count(l.qty, "quantity"), total: amount(l.total, "total") })),
+      items: count(x.items, "items"),
+      total: amount(x.total, "total"),
+      cash: amount(x.cash, "cash"),
+      change: amount(x.change, "change"),
+    }));
+    s.nextProductId = Math.max(0, ...ids, Number(d.nextProductId) - 1 || 0) + 1;
+    s.nextSaleNumber = Math.max(0, ...s.sales.map((x) => x.number), Number(d.nextSaleNumber) - 1 || 0) + 1;
+    return s;
+  } catch {
+    throw bad();
+  }
+}
