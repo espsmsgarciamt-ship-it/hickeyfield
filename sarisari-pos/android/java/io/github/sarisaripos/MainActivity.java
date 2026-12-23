@@ -15,7 +15,6 @@ import android.speech.tts.TextToSpeech;
 import android.util.Base64;
 import android.webkit.JavascriptInterface;
 import android.webkit.PermissionRequest;
-import android.webkit.RenderProcessGoneDetail;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
@@ -92,15 +91,6 @@ public class MainActivity extends Activity {
         }
 
         web.setWebViewClient(new WebViewClient() {
-            @Override
-            public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
-                // Without this Android closes the whole app.
-                CrashReport.note(MainActivity.this, "Android System WebView stopped. crashed=" + detail.didCrash());
-                CrashReport.showScreen(MainActivity.this);
-                web = null;
-                return true;
-            }
-
             @Override
             public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
                 Uri url = request.getUrl();
