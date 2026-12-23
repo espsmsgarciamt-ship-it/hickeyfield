@@ -13,6 +13,7 @@ The starting product list comes from there; the screens and code were rewritten.
 - Sales report, editable store name, backup export and import
 - Manager (PIN) and store clerk roles; only the manager sees cost prices
 - Price list file for clerk phones, without cost prices
+- Clerks take single items off a sale freely; cancelling the whole sale needs an approval PIN (the manager can switch this off)
 - Green, blue, pink, gradient and dark themes
 
 ## Run it

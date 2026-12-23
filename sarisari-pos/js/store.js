@@ -26,6 +26,8 @@ export function createState() {
     nextProductId: 1 + Math.max(...SEED_PRODUCTS.map((p) => p[0])),
     nextSaleNumber: 1,
     pin: null,
+    approvalPin: null,
+    cancelNeedsApproval: true,
     clerkPhone: false,
   };
 }
@@ -131,6 +133,13 @@ export function setQty(s, id, qty) {
 
 export const addToCart = (s, id, qty = 1) => setQty(s, id, (s.cart.find((l) => l.id === id)?.qty ?? 0) + qty);
 
+/** Whether changing this line to qty would leave nothing, which counts as cancelling the sale. */
+export const emptiesSale = (s, id, qty) => qty <= 0 && s.cart.length === 1 && s.cart[0].id === id;
+
+export function cancelSale(s) {
+  s.cart = [];
+}
+
 export function cartLines(s) {
   return s.cart.map(({ id, qty }) => {
     const { name, price } = getProduct(s, id);
@@ -221,7 +230,10 @@ export function parseBackup(json) {
       });
     }
     s.clerkPhone = d.clerkPhone === true;
-    s.pin = d.pin ? { salt: text(d.pin.salt, "salt", 64), hash: text(d.pin.hash, "hash", 64) } : null;
+    const secret = (v) => (v ? { salt: text(v.salt, "salt", 64), hash: text(v.hash, "hash", 64) } : null);
+    s.pin = secret(d.pin);
+    s.approvalPin = secret(d.approvalPin);
+    s.cancelNeedsApproval = d.cancelNeedsApproval !== false;
     s.cart = d.cart.filter((l) => ids.has(l.id) && Number.isInteger(l.qty) && l.qty > 0).map(({ id, qty }) => ({ id, qty }));
     s.sales = d.sales.map((x) => ({
       number: count(x.number, "number"),
@@ -250,13 +262,24 @@ async function digest(salt, pin) {
   return [...new Uint8Array(bytes)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-export async function setPin(s, pin) {
+async function secretFor(pin) {
   if (!/^\d{4,8}$/.test(pin)) throw new Error("Use a PIN of 4 to 8 digits.");
   const salt = [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, "0")).join("");
-  s.pin = { salt, hash: await digest(salt, pin) };
+  return { salt, hash: await digest(salt, pin) };
 }
+const matches = async (secret, pin) => !!secret && (await digest(secret.salt, pin)) === secret.hash;
 
-export const checkPin = async (s, pin) => !!s.pin && (await digest(s.pin.salt, pin)) === s.pin.hash;
+export async function setPin(s, pin) {
+  s.pin = await secretFor(pin);
+}
+export const checkPin = (s, pin) => matches(s.pin, pin);
+
+/** The PIN that approves cancelling a sale. It travels to clerk phones, so it must not be the manager's. */
+export async function setApprovalPin(s, pin) {
+  if (await checkPin(s, pin)) throw new Error("Use a PIN that is different from your manager PIN.");
+  s.approvalPin = await secretFor(pin);
+}
+export const checkApproval = async (s, pin) => (await matches(s.approvalPin, pin)) || checkPin(s, pin);
 
 /* ---------- moving data between phones ---------- */
 
@@ -267,6 +290,8 @@ export const exportPriceList = (s) =>
   JSON.stringify({
     kind: PRICE_LIST,
     storeName: s.storeName,
+    approvalPin: s.approvalPin,
+    cancelNeedsApproval: s.cancelNeedsApproval,
     categories: s.categories.map(({ id, name, icon }) => ({ id, name, icon })),
     products: s.products.map(({ id, name, price, stock, restock, category, barcode }) => ({ id, name, price, stock, restock, category, barcode })),
   });
@@ -280,7 +305,7 @@ export function readFile(json) {
     d = null;
   }
   if (d?.kind !== PRICE_LIST) return { kind: "backup", data: parseBackup(json) };
-  const data = parseBackup(JSON.stringify({ storeName: d.storeName, cashier: "Clerk", categories: d.categories, products: d.products, cart: [], sales: [] }));
+  const data = parseBackup(JSON.stringify({ storeName: d.storeName, cashier: "Clerk", approvalPin: d.approvalPin, cancelNeedsApproval: d.cancelNeedsApproval, categories: d.categories, products: d.products, cart: [], sales: [] }));
   for (const p of data.products) p.cost = null;
   return { kind: "prices", data };
 }
@@ -288,5 +313,9 @@ export function readFile(json) {
 /** Returns the clerk phone's new state: the list's products, this phone's own name and sales. */
 export function applyPriceList(current, list) {
   if (current.pin) throw new Error("This is the manager's phone. A price list is for a clerk's phone.");
-  return { ...list, cashier: current.cashier, sales: current.sales, nextSaleNumber: current.nextSaleNumber, clerkPhone: true };
+  // The sale in progress stays, or reloading the list would be a way to cancel it without approval.
+  const cart = current.cart
+    .map(({ id, qty }) => ({ id, qty: Math.min(qty, getProduct(list, id)?.stock ?? 0) }))
+    .filter((l) => l.qty > 0);
+  return { ...list, cart, cashier: current.cashier, sales: current.sales, nextSaleNumber: current.nextSaleNumber, clerkPhone: true };
 }

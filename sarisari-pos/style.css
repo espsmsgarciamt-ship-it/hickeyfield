@@ -64,6 +64,12 @@ dialog::backdrop{background:#0008}
 .sticker{border:1px dashed #999;padding:4px;text-align:center;font-size:10px;overflow:hidden;break-inside:avoid;background:#fff;color:#000}.sticker svg{max-width:100%;height:auto}
 #print{display:none}
 
+.drop{background:#fde8e6;color:#b3261e;border-radius:8px;width:32px;height:32px;font-weight:800;flex:none}
+.btn.red{background:#b3261e}
+.undo{display:flex;justify-content:space-between;gap:10px;background:#14231b;color:#fff;border-radius:12px;padding:12px;margin-top:12px;font-size:13px}
+.undo button{color:#ffb627;font-weight:800}
+.switch input{width:24px;height:24px;flex:none;accent-color:var(--green)}
+
 /* Clerks only sell. */
 body[data-role=clerk] .manager{display:none!important}
 body[data-role=clerk] nav{grid-template-columns:repeat(3,1fr)}

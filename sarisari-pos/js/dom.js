@@ -1,4 +1,7 @@
 // Tiny DOM helper. Text always goes in as text, so product names can never run as markup.
+/** Drops the null and false left by `condition && element`, which would otherwise show as words. */
+export const present = (children) => children.flat(Infinity).filter((c) => c != null && c !== false);
+
 export function h(tag, props = {}, ...children) {
   const el = document.createElement(tag);
   for (const [k, v] of Object.entries(props)) {
@@ -6,7 +9,7 @@ export function h(tag, props = {}, ...children) {
     else if (k === "class") el.className = v;
     else if (v !== false && v != null) el.setAttribute(k, v === true ? "" : v);
   }
-  el.append(...children.flat(Infinity).filter((c) => c != null && c !== false));
+  el.append(...present(children));
   return el;
 }
 

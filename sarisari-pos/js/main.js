@@ -1,5 +1,5 @@
 import * as S from "./store.js";
-import { h, svg, $, peso, when } from "./dom.js";
+import { h, svg, $, peso, when, present } from "./dom.js";
 import { eanSvg, isEan13, nextStoreCode } from "./ean.js";
 import { openScanner, closeScanner, setupScanner } from "./scanner.js";
 import { load, save, KEY } from "./storage.js";
@@ -12,6 +12,7 @@ let { state, problem } = load();
 let tab = "products";
 let category = "all";
 let cash = "";
+let removed = null; // the last line taken off the sale, so it can be undone
 let role = null; // "manager" or "clerk" once someone has signed in
 const isManager = () => role === "manager";
 
@@ -46,7 +47,7 @@ function act(change) {
 }
 
 function open(...content) {
-  sheet.replaceChildren(...content.flat());
+  sheet.replaceChildren(...present(content));
   if (!sheet.open) sheet.showModal();
   sheet.scrollTop = 0;
 }
@@ -103,7 +104,7 @@ function renderProducts() {
 }
 
 function removeProduct(p) {
-  if (confirm(`Remove ${p.name}?`) && act(() => S.deleteProduct(state, p.id))) {
+  if (confirm(`Are you sure you want to remove ${p.name}?`) && act(() => S.deleteProduct(state, p.id))) {
     close();
     toast(`Removed: ${p.name}`);
   }
@@ -115,6 +116,7 @@ function renderSale() {
   const scanNext = button("📷 Scan next item", scan, "btn alt");
   if (!lines.length) {
     cash = "";
+    removed = null;
     view.replaceChildren(h("h2", {}, "Current sale"), h("p", { class: "empty" }, "No items yet. Scan a barcode or tap + on a product."), scanNext);
     return;
   }
@@ -132,23 +134,26 @@ function renderSale() {
   input.addEventListener("input", update);
   input.addEventListener("keydown", (e) => e.key === "Enter" && !complete.disabled && finishSale());
 
-  view.replaceChildren(
+  view.replaceChildren(...present([
     h("h2", {}, "Current sale"),
     ...lines.map((l) =>
       h("div", { class: "row" },
         h("div", { class: "grow" }, h("b", {}, l.name), h("small", {}, `${peso(l.price)} each`)),
         h("div", { class: "step" },
-          button("−", () => act(() => S.setQty(state, l.id, l.qty - 1)), "", { "aria-label": `Less ${l.name}` }),
+          button("−", () => (l.qty > 1 ? act(() => S.setQty(state, l.id, l.qty - 1)) : removeLine(l)), "", { "aria-label": `Less ${l.name}` }),
           String(l.qty),
           button("+", () => act(() => S.setQty(state, l.id, l.qty + 1)), "", { "aria-label": `More ${l.name}` })),
-        h("b", { class: "price" }, peso(l.total)))),
+        h("b", { class: "price" }, peso(l.total)),
+        button("✕", () => removeLine(l), "drop", { "aria-label": `Take off ${l.name}` }))),
     h("div", { class: "total" }, h("span", {}, "Total"), h("b", { id: "total" }, peso(total))),
     h("label", { class: "f" }, "Cash received (₱)", input),
     h("div", { class: "chips" }, quick.map(([label, value]) => button(label, () => { input.value = value; update(); }, "chip"))),
     h("div", { class: "change" }, h("span", {}, "Change"), change),
     complete,
     scanNext,
-  );
+    button("Cancel whole sale", cancelWholeSale, "btn danger", { id: "cancel-sale" }),
+    removed && h("div", { class: "undo" }, h("span", {}, `Removed ${removed.name}`), button("Undo", undoRemove, "")),
+  ]));
   update();
 }
 
@@ -172,10 +177,48 @@ function renderReports() {
 
 /* ---------- selling ---------- */
 
+function removeLine(line) {
+  if (S.emptiesSale(state, line.id, 0)) return cancelWholeSale();
+  removed = line;
+  act(() => S.setQty(state, line.id, 0));
+}
+
+function undoRemove() {
+  const line = removed;
+  removed = null;
+  if (line) act(() => S.addToCart(state, line.id, line.qty));
+}
+
+/** One item comes off freely; the whole sale needs the manager unless that rule is switched off. */
+function cancelWholeSale() {
+  const approval = !isManager() && state.cancelNeedsApproval;
+  const pin = field("Manager approval PIN", { id: "approval", type: "password", inputmode: "numeric", maxlength: 8 });
+  const error = h("p", { class: "error", role: "alert" });
+  const submit = async (e) => {
+    e.preventDefault();
+    if (approval && !(await S.checkApproval(state, pin.querySelector("input").value))) {
+      error.textContent = state.approvalPin || state.pin ? "Wrong PIN." : "No approval PIN yet. Ask the manager to set one and send the price list again.";
+      return;
+    }
+    removed = null;
+    cash = "";
+    if (act(() => S.cancelSale(state))) {
+      close();
+      toast("Sale cancelled.");
+    }
+  };
+  open(
+    h("h2", {}, approval ? "Cancel this whole sale?" : "Are you sure?"),
+    h("p", {}, approval ? "A manager needs to approve it." : `Cancel this whole sale of ${peso(S.cartTotal(state))}?`),
+    h("form", { onsubmit: submit }, approval && pin, error, h("button", { class: "btn red" }, "Cancel sale"), button("Keep sale", close, "ghost")),
+  );
+}
+
 function finishSale() {
   const sale = act(() => {
     const done = S.checkout(state, Number(cash));
     cash = "";
+    removed = null;
     return done;
   });
   if (sale) showReceipt(sale, true);
@@ -459,13 +502,31 @@ function settings() {
   const store = field("Store name", { value: state.storeName, maxlength: 40 });
   const cashier = field("Cashier name", { value: state.cashier, maxlength: 30 });
   if (!isManager()) store.hidden = true;
-  const save = h("form", { onsubmit: (e) => {
+  const needs = h("input", { type: "checkbox", id: "needs-approval", checked: state.cancelNeedsApproval });
+  const approval = field("Approval PIN for clerks", { id: "approval-pin", type: "password", inputmode: "numeric", maxlength: 8, placeholder: state.approvalPin ? "Leave blank to keep it" : "4 to 8 digits" });
+  const rules = isManager() && [
+    h("label", { class: "row switch" },
+      h("span", { class: "grow" }, h("b", {}, "Manager approval to cancel a sale"), h("small", {}, "Turn off to let clerks cancel on their own")),
+      needs),
+    approval,
+    h("p", { class: "note" }, "Different from your manager PIN. After changing these, send clerks a new price list."),
+  ];
+  const save = h("form", { onsubmit: async (e) => {
     e.preventDefault();
-    if (act(() => S.saveSettings(state, { storeName: store.querySelector("input").value, cashier: cashier.querySelector("input").value }))) {
+    const pin = approval.querySelector("input").value;
+    try {
+      if (isManager() && pin) await S.setApprovalPin(state, pin);
+    } catch (error) {
+      return toast(error.message);
+    }
+    if (act(() => {
+      S.saveSettings(state, { storeName: store.querySelector("input").value, cashier: cashier.querySelector("input").value });
+      if (isManager()) state.cancelNeedsApproval = needs.checked;
+    })) {
       close();
       toast("Saved.");
     }
-  } }, store, cashier, h("button", { class: "btn" }, "Save"));
+  } }, store, cashier, rules, h("button", { class: "btn" }, "Save"));
 
   const forManager = () => [
     h("h3", {}, "Other phones"),
@@ -494,6 +555,8 @@ function enter(who) {
   role = who;
   tab = "products";
   cash = "";
+  removed = null;
+  close();
   render();
 }
 

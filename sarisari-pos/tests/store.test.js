@@ -149,7 +149,7 @@ test("importing a price list makes a clerk phone and keeps its own sales", () =>
   assert.equal(next.storeName, "Tindahan ni Maria");
   assert.equal(next.cashier, "Ben");
   assert.equal(next.sales.length, 1);
-  assert.equal(next.cart.length, 0);
+  assert.equal(next.cart.length, 1);
   assert.equal(next.pin, null);
   assert.equal(S.findByBarcode(next, "4800016644931").cost, null);
   assert.equal(S.parseBackup(S.exportBackup(next)).clerkPhone, true);
@@ -159,4 +159,52 @@ test("a phone with a manager PIN refuses a price list", async () => {
   const s = fresh();
   await S.setPin(s, "4821");
   assert.throws(() => S.applyPriceList(s, S.readFile(S.exportPriceList(s)).data), /manager/i);
+});
+
+test("cancelling needs approval unless the manager turns it off", () => {
+  const s = fresh();
+  assert.equal(s.cancelNeedsApproval, true);
+  S.addToCart(s, 1, 1);
+  S.addToCart(s, 2, 1);
+  assert.equal(S.emptiesSale(s, 1, 0), false);
+  S.setQty(s, 1, 0);
+  assert.equal(S.emptiesSale(s, 2, 0), true, "removing the last item cancels the sale");
+  assert.equal(S.emptiesSale(s, 2, 1), false);
+  S.cancelSale(s);
+  assert.equal(s.cart.length, 0);
+});
+
+test("the approval PIN is separate from the manager PIN", async () => {
+  const s = fresh();
+  await S.setPin(s, "4821");
+  await assert.rejects(S.setApprovalPin(s, "4821"), /different/i);
+  await assert.rejects(S.setApprovalPin(s, "1"), /4/);
+  await S.setApprovalPin(s, "1357");
+  assert.equal(await S.checkApproval(s, "1357"), true);
+  assert.equal(await S.checkApproval(s, "4821"), true, "the manager's own PIN also approves");
+  assert.equal(await S.checkApproval(s, "0000"), false);
+  assert.equal(await S.checkPin(s, "1357"), false, "it does not open manager mode");
+});
+
+test("a price list carries the cancel rule and approval PIN only", async () => {
+  const s = fresh();
+  await S.setPin(s, "4821");
+  await S.setApprovalPin(s, "1357");
+  s.cancelNeedsApproval = false;
+  const clerk = S.applyPriceList(fresh(), S.readFile(S.exportPriceList(s)).data);
+  assert.equal(clerk.cancelNeedsApproval, false);
+  assert.equal(clerk.pin, null);
+  assert.equal(await S.checkApproval(clerk, "1357"), true);
+  assert.equal(await S.checkApproval(clerk, "4821"), false);
+});
+
+test("loading a price list does not empty the sale in progress", () => {
+  const clerk = fresh();
+  S.addToCart(clerk, 1, 3);
+  S.addToCart(clerk, 2, 1);
+  const manager = fresh();
+  S.getProduct(manager, 1).stock = 2;
+  S.deleteProduct(manager, 2);
+  const next = S.applyPriceList(clerk, S.readFile(S.exportPriceList(manager)).data);
+  assert.deepEqual(next.cart, [{ id: 1, qty: 2 }]);
 });
