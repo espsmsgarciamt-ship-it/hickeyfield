@@ -41,4 +41,7 @@ Never commit the signing key.
     npm test          # store rules and barcodes
     npm run test:e2e  # the app in Chromium with a fake camera (needs Playwright)
 
+If the bars will not read, the camera reads the number printed under them (two matching reads and a
+correct check digit). That uses [Tesseract.js](https://github.com/naptha/tesseract.js) (Apache-2.0) in `vendor/ocr/`.
+
 `vendor/zxing.min.js` is [@zxing/library](https://github.com/zxing-js/library) 0.23.0 (Apache-2.0, see `vendor/zxing.LICENSE`).

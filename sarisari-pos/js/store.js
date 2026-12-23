@@ -56,9 +56,12 @@ const optionalCost = (v) => (v == null || String(v).trim() === "" ? null : money
 
 export const getProduct = (s, id) => s.products.find((p) => p.id === id);
 export const getCategory = (s, id) => s.categories.find((c) => c.id === id) ?? s.categories.find((c) => c.id === OTHERS);
+// A 12-digit UPC is the same code as its 13-digit form with a leading 0.
+const canonical = (code) => String(code ?? "").trim().replace(/^0(\d{12})$/, "$1");
+
 export const findByBarcode = (s, code) => {
-  const clean = String(code ?? "").trim();
-  return clean ? s.products.find((p) => p.barcode === clean) : undefined;
+  const clean = canonical(code);
+  return clean ? s.products.find((p) => canonical(p.barcode) === clean) : undefined;
 };
 
 export function filterProducts(s, query = "", category = "all") {

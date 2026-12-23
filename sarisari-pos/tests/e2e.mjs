@@ -23,6 +23,34 @@ async function barcodeVideo(dir) {
   return path;
 }
 
+/** A label whose bars are scratched through from top to bottom, with the number still printed. */
+async function damagedVideo(browser, dir) {
+  const page = await browser.newPage();
+  const gray = await page.evaluate((bars) => {
+    const c = Object.assign(document.createElement("canvas"), { width: 640, height: 480 });
+    const g = c.getContext("2d");
+    g.fillStyle = "#fff";
+    g.fillRect(0, 0, 640, 480);
+    g.fillStyle = "#000";
+    [...bars].forEach((b, i) => b === "1" && g.fillRect(130 + i * 4, 120, 4, i < 3 || i > 91 || (i > 44 && i < 50) ? 200 : 180));
+    g.font = "36px Arial";
+    g.textBaseline = "top";
+    g.textAlign = "center";
+    g.fillText("4", 108, 304);
+    g.fillText("800016", 224, 304);
+    g.fillText("644931", 412, 304);
+    g.fillStyle = "#fff";
+    g.fillRect(190, 110, 70, 185);
+    const { data } = g.getImageData(0, 0, 640, 480);
+    return Array.from({ length: 640 * 480 }, (_, i) => data[i * 4]);
+  }, eanModules(CODE));
+  await page.close();
+  const frame = Buffer.concat([Buffer.from("FRAME\n"), Buffer.from(gray), Buffer.alloc((640 * 480) / 2, 128)]);
+  const path = join(dir, "damaged.y4m");
+  await writeFile(path, Buffer.concat([Buffer.from("YUV4MPEG2 W640 H480 F10:1 Ip A1:1 C420jpeg\n"), ...Array(10).fill(frame)]));
+  return path;
+}
+
 const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css" };
 const server = createServer(async (req, res) => {
   const path = normalize(new URL(req.url, "http://x").pathname).replace(/\/$/, "/index.html");
@@ -323,6 +351,47 @@ assert.equal(await sheet.locator("#approval").count(), 0);
 await sheet.getByRole("button", { name: "Cancel sale" }).click();
 await page.getByText("Sale cancelled.").waitFor();
 step("with the rule off, a confirm is enough");
+
+// Bars too damaged to decode: the camera reads the printed number instead.
+const damaged = await damagedVideo(browser, await mkdtemp(join(tmpdir(), "pos-ocr-")));
+const second = await chromium.launch({ args: ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream", `--use-file-for-fake-video-capture=${damaged}`] });
+const ocr = await second.newPage({ viewport: { width: 390, height: 844 }, permissions: ["camera"] });
+ocr.on("pageerror", (e) => errors.push(e.message));
+await ocr.route("**/*openfoodfacts*/**", (r) => r.fulfill({ json: {} }));
+await ocr.goto(url);
+await signIn(ocr);
+await ocr.click("#scan-btn");
+await ocr.locator("#sheet").getByRole("heading", { name: "Add product" }).waitFor({ timeout: 40000 });
+assert.equal(await ocr.locator("#sheet [name=barcode]").inputValue(), CODE);
+await second.close();
+step("damaged bars: the printed digits are read");
+
+// The decoder copes with a barcode held at an angle.
+const bench = await browser.newPage();
+bench.on("pageerror", (e) => errors.push(e.message));
+await bench.goto(url);
+await bench.addScriptTag({ url: "/vendor/zxing.min.js" });
+for (const angle of [0, 30, -30, 45, -45, 60, 90, 180]) {
+  const read = await bench.evaluate(async ({ bars, angle }) => {
+    const { createDecoder } = await import("/js/decoder.js");
+    const canvas = Object.assign(document.createElement("canvas"), { width: 960, height: 720 });
+    const g = canvas.getContext("2d");
+    g.fillStyle = "#fff";
+    g.fillRect(0, 0, 960, 720);
+    g.translate(480, 360);
+    g.rotate((angle * Math.PI) / 180);
+    g.fillStyle = "#000";
+    [...bars].forEach((b, i) => b === "1" && g.fillRect((i - bars.length / 2) * 4, -80, 4, 160));
+    const decoder = createDecoder();
+    for (let frame = 0; frame < 4; frame++) {
+      const code = decoder.read(canvas);
+      if (code) return code;
+    }
+    return null;
+  }, { bars: eanModules(CODE), angle });
+  assert.equal(read, CODE, `barcode at ${angle} degrees`);
+}
+step("barcodes are read at any angle");
 
 assert.deepEqual(errors, []);
 await browser.close();

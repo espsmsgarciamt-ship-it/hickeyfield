@@ -110,7 +110,8 @@ public class MainActivity extends Activity {
         String name = path.startsWith("/") ? path.substring(1) : path;
         String type = name.endsWith(".js") ? "text/javascript"
                 : name.endsWith(".css") ? "text/css"
-                : name.endsWith(".html") ? "text/html" : "text/plain";
+                : name.endsWith(".html") ? "text/html"
+                : name.endsWith(".gz") ? "application/gzip" : "text/plain";
         try {
             return new WebResourceResponse(type, "utf-8", getAssets().open(name));
         } catch (IOException e) {

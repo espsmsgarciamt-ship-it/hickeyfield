@@ -208,3 +208,10 @@ test("loading a price list does not empty the sale in progress", () => {
   const next = S.applyPriceList(clerk, S.readFile(S.exportPriceList(manager)).data);
   assert.deepEqual(next.cart, [{ id: 1, qty: 2 }]);
 });
+
+test("a UPC code matches whether it is read as 12 or 13 digits", () => {
+  const s = fresh();
+  const p = S.saveProduct(s, { ...crackers, barcode: "036000291452" });
+  assert.equal(S.findByBarcode(s, "0036000291452")?.id, p.id);
+  assert.throws(() => S.saveProduct(s, { ...crackers, name: "Twin", barcode: "0036000291452" }), /barcode/i);
+});
