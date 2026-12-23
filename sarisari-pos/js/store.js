@@ -32,6 +32,7 @@ export function createState() {
     approvalPin: null,
     cancelNeedsApproval: true,
     clerkPhone: false,
+    clerkNames: [], // who has sold on this phone, latest first
     // Bluetooth sync (see sync.js)
     manager: null, // clerk's phone: the manager's phone it reports to
     outbox: [], // clerk's phone: not yet received by the manager
@@ -175,7 +176,13 @@ export function cartLines(s) {
 export const cartTotal = (s) => money(cartLines(s).reduce((a, l) => a + cents(l.total), 0));
 export const cartCount = (s) => s.cart.reduce((a, l) => a + l.qty, 0);
 
-export function checkout(s, cash) {
+export function rememberClerk(s, name) {
+  const who = text(name, "name", 30);
+  s.clerkNames = [who, ...s.clerkNames.filter((n) => n.toLowerCase() !== who.toLowerCase())].slice(0, 12);
+  return who;
+}
+
+export function checkout(s, cash, seller) {
   if (!s.cart.length) throw new Error("The sale is empty.");
   const total = cartTotal(s);
   const paid = Number(cash);
@@ -188,7 +195,7 @@ export function checkout(s, cash) {
   const sale = {
     number: s.nextSaleNumber++,
     at: new Date().toISOString(),
-    cashier: s.cashier,
+    cashier: seller || s.cashier,
     storeName: s.storeName,
     // The cost is kept with the sale, so a later price change does not rewrite old profit.
     lines: cartLines(s).map((l) => ({ ...l, cost: getProduct(s, l.id).cost })),
@@ -266,6 +273,7 @@ export function parseBackup(json) {
       });
     }
     s.clerkPhone = d.clerkPhone === true;
+    s.clerkNames = (Array.isArray(d.clerkNames) ? d.clerkNames : []).map((n) => String(n).slice(0, 30)).filter(Boolean).slice(0, 12);
     const secret = (v) => (v ? { salt: text(v.salt, "salt", 64), hash: text(v.hash, "hash", 64) } : null);
     s.pin = secret(d.pin);
     s.approvalPin = secret(d.approvalPin);
@@ -364,5 +372,5 @@ export function applyPriceList(current, list) {
   const cart = current.cart
     .map(({ id, qty }) => ({ id, qty: Math.min(qty, getProduct(list, id)?.stock ?? 0) }))
     .filter((l) => l.qty > 0);
-  return { ...list, cart, manager: current.manager, outbox: current.outbox, cashier: current.cashier, sales: current.sales, nextSaleNumber: current.nextSaleNumber, clerkPhone: true };
+  return { ...list, cart, clerkNames: current.clerkNames, manager: current.manager, outbox: current.outbox, cashier: current.cashier, sales: current.sales, nextSaleNumber: current.nextSaleNumber, clerkPhone: true };
 }

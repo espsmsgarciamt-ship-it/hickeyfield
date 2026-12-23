@@ -9,7 +9,8 @@ import { speak, totalSentence, changeSentence } from "./speech.js";
 import { LANGUAGES, NUMBERS, CHANGE, currentVoice, saveVoice } from "./voice.js";
 import { createBluetooth } from "./bluetooth.js";
 import { createReportView } from "./report-view.js";
-import { dayOf } from "./reports.js";
+import { dayOf, allSales } from "./reports.js";
+import { askSeller } from "./seller.js";
 import { recordSale, recordCancel, recordRemoved, forgetEvent } from "./sync.js";
 import { printPage, saveBlob, shareFile } from "./native.js";
 import { showGate } from "./gate.js";
@@ -21,6 +22,7 @@ let category = "all";
 let cash = "";
 let removed = null; // the last line taken off the sale, so it can be undone
 let role = null; // "manager" or "clerk" once someone has signed in
+let seller = ""; // the clerk selling now; empty for the manager
 const isManager = () => role === "manager";
 
 const ICONS = ["🧴", "🧼", "🚬", "✏️", "💊", "📦", "🍿", "🥤", "🧂", "🍞", "🐟", "🍡", "🍬", "🥫", "🧊", "🔋"];
@@ -73,9 +75,10 @@ const bluetooth = createBluetooth({
   replace: (next) => (state = next),
   persist: () => save(state),
   render: () => render(),
-  enter: (who) => {
+  enter: (who, name) => {
     $("#gate").close();
-    enter(who);
+    if (name) S.rememberClerk(state, name);
+    enter(who, name);
   },
   sheetOpen: () => sheet.open,
   typing: () => !!document.activeElement?.matches("input:not(#search):not([type=file]), select"),
@@ -93,7 +96,7 @@ const reportView = createReportView({ state: () => state, render: () => render()
 function render() {
   document.body.dataset.role = role ?? "clerk";
   if (!isManager() && tab === "reports") tab = "products";
-  $("#eyebrow").textContent = isManager() ? "👩‍💼 Manager" : state.clerkPhone ? `🧑 ${state.cashier}${bluetooth.status()}` : "🧑 Store clerk";
+  $("#eyebrow").textContent = isManager() ? "👩‍💼 Manager" : state.clerkPhone ? `🧑 ${seller || state.cashier}${bluetooth.status()}` : `🧑 Store clerk${seller && ` · ${seller}`}`;
   if (category !== "all" && !state.categories.some((c) => c.id === category)) category = "all";
   $("#store-name").textContent = state.storeName;
   document.title = `${state.storeName} — POS`;
@@ -199,6 +202,25 @@ function renderReports() {
   $("#view-reports").replaceChildren(...reportView.render(salesTab));
 }
 
+let soldBy = ""; // the name the sales list is narrowed to
+
+/** Every sale, this phone's and the clerks', with who made it. */
+function salesList() {
+  const all = allSales(state).sort((a, b) => b.at.localeCompare(a.at));
+  const names = [...new Set(all.map((sale) => sale.cashier))];
+  if (!names.includes(soldBy)) soldBy = "";
+  const chip = (label, name) => button(label, () => { soldBy = name; render(); }, `chip${soldBy === name ? " on" : ""}`, { "data-by": name });
+  return [
+    names.length > 1 && h("div", { class: "tabs" }, chip("Everyone", ""), names.map((n) => chip(n, n))),
+    // The newest 100: months of history would make this screen slow.
+    all.filter((sale) => !soldBy || sale.cashier === soldBy).slice(0, 100).map((sale) =>
+      h("div", { class: "row sale" },
+        h("div", { class: "grow" }, h("b", {}, `Sale #${sale.number} · ${peso(sale.total)}`), h("small", {}, `${when(sale.at)} · ${sale.items} items · ${sale.cashier}`)),
+        button("Receipt 🧾", () => showReceipt(sale), "icon-btn"))),
+    !all.length && h("p", { class: "empty" }, "No sales yet."),
+  ];
+}
+
 /** The first report tab: totals, staff and receipts. */
 function salesTab() {
   const r = S.report(state);
@@ -208,13 +230,8 @@ function salesTab() {
       stat("Total revenue", peso(r.revenue)), stat("Sales", String(r.count)),
       stat("Best seller", r.best ? `${r.best.name} (${r.best.qty})` : "No sales yet", true)),
     bluetooth.staffSection(),
-    h("h3", {}, Object.keys(state.staff).length ? "Sales on this phone" : "Transactions"),
-    // The newest 100: months of history would make this screen slow.
-    state.sales.slice(0, 100).map((sale) =>
-      h("div", { class: "row" },
-        h("div", { class: "grow" }, h("b", {}, `Sale #${sale.number} · ${peso(sale.total)}`), h("small", {}, `${when(sale.at)} · ${sale.items} items`)),
-        button("Receipt 🧾", () => showReceipt(sale), "icon-btn"))),
-    !state.sales.length && h("p", { class: "empty" }, "No sales yet."),
+    h("h3", {}, "Transactions"),
+    ...salesList(),
   ];
 }
 
@@ -269,7 +286,7 @@ function cancelWholeSale() {
 
 function finishSale() {
   const sale = act(() => {
-    const done = S.checkout(state, Number(cash));
+    const done = S.checkout(state, Number(cash), seller);
     cash = "";
     removed = null;
     recordSale(state, done);
@@ -669,6 +686,7 @@ function settings() {
     save,
     themePicker(),
     voicePicker(),
+    !isManager() && button("🧑 Change seller", () => { close(); changeSeller(); }, "btn alt"),
     isManager() ? forManager() : state.clerkPhone && [
       h("h3", {}, "Prices"),
       bluetooth.available && button("📶 Connect to manager", bluetooth.connectScreen, "btn alt"),
@@ -681,13 +699,26 @@ function settings() {
 
 /* ---------- signing in ---------- */
 
-function enter(who) {
+/** @param {string} [name] the seller, when it is already known */
+function enter(who, name) {
   role = who;
+  seller = who === "clerk" ? (name ?? "") : "";
   tab = "products";
   cash = "";
   removed = null;
   close();
   render();
+  if (who === "clerk" && !name) changeSeller();
+}
+
+function changeSeller() {
+  askSeller(state.clerkNames, (name) => {
+    seller = S.rememberClerk(state, name);
+    // A clerk's own phone also reports under this name.
+    if (state.clerkPhone) state.cashier = seller;
+    save(state);
+    render();
+  });
 }
 
 const signIn = () => showGate({ state: () => state, persist: () => save(state), enter, importFile, connect: bluetooth.available && bluetooth.connectScreen });

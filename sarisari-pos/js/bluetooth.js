@@ -65,7 +65,7 @@ export function createBluetooth(app) {
     app.persist();
     if (first) {
       leave();
-      app.enter("clerk");
+      app.enter("clerk", app.state().cashier);
       app.toast("Connected to the manager.");
     } else if (!app.typing()) app.render();
   }

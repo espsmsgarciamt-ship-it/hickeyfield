@@ -84,6 +84,13 @@ const signIn = async (target) => {
   await target.locator("#gate").getByRole("button", { name: "Open" }).click();
   await target.locator("#gate").waitFor({ state: "hidden" });
 };
+const startAs = async (target, name) => {
+  await target.locator("#seller-name").or(target.getByRole("button", { name: "＋ New name" })).first().waitFor();
+  if (!(await target.locator("#seller-name").isVisible())) await target.getByRole("button", { name: "＋ New name" }).click();
+  await target.locator("#seller-name").fill(name);
+  await target.getByRole("button", { name: "Start selling" }).click();
+  await target.locator("#gate").waitFor({ state: "hidden" });
+};
 // Note the pitch of every sound the app makes.
 await page.addInitScript(() => {
   window.tones = [];
@@ -236,6 +243,7 @@ await phone.locator("#sheet [data-voice=tagalog]").click();
 await phone.keyboard.press("Escape");
 await phone.getByRole("button", { name: "🔊 Sabihin ang total" }).click();
 assert.deepEqual(await phone.evaluate(() => window.calls.splice(0)), [["speak", "Ang total po ay isang daan at walumpung piso.", "fil"]]);
+// (The manager is selling here, so the cashier name is the store's.)
 // The change is spoken after a sale, again on tap, and not at all automatically when switched off.
 const spoken = () => phone.evaluate(() => window.calls.splice(0).filter((c) => c[0] === "speak").map((c) => c[1]));
 const complete = async (cash) => {
@@ -290,6 +298,7 @@ await page.keyboard.press("Escape");
 assert.ok(await page.locator("#gate").isVisible(), "sign-in cannot be dismissed");
 await shot("9-gate");
 await page.locator("#gate").getByRole("button", { name: /Store clerk/ }).click();
+await startAs(page, "Ben");
 for (const hidden of ["#add-product", "[aria-label^='Remove '] >> nth=0", "nav [data-tab=reports]", "[aria-label='New category']"]) assert.equal(await page.isVisible(hidden), false, hidden);
 await page.locator("[data-product] .main").first().click();
 assert.equal(await sheet.isVisible(), false, "no editing");
@@ -321,9 +330,10 @@ await clerk.goto(url);
 await clerk.locator("#gate").getByRole("button", { name: /Store clerk/ }).click();
 await clerk.setInputFiles("#import-file", listPath);
 await clerk.getByText("Price list loaded.").waitFor();
+await startAs(clerk, "Cora");
 assert.equal(await clerk.textContent("#store-name"), "Tindahan ni Maria");
 await clerk.reload();
-assert.equal(await clerk.locator("#gate").isVisible(), false);
+await startAs(clerk, "Cora");
 assert.equal(await clerk.isVisible("#add-product"), false);
 await clerk.click("#settings-btn");
 await clerk.locator("#sheet").getByRole("button", { name: "Switch user" }).isVisible();
@@ -355,9 +365,11 @@ await sheet.waitFor({ state: "hidden" });
 await page.click("#settings-btn");
 await sheet.getByRole("button", { name: "Switch user" }).click();
 await page.locator("#gate").getByRole("button", { name: /Store clerk/ }).click();
+await startAs(page, "Ben");
 await page.click("[aria-label='Add Dried Mangoes (200g) to sale']");
 await page.click("[aria-label='Add Banana Chips (200g) to sale']");
 await page.click("nav [data-tab=sale]");
+assert.match(await page.textContent("#eyebrow"), /Store clerk · Ben/);
 await page.click("[aria-label='Take off Dried Mangoes (200g)']");
 assert.equal(await sheet.isVisible(), false, "one item needs no PIN");
 await page.getByRole("button", { name: "Undo" }).click();
@@ -395,6 +407,7 @@ await sheet.waitFor({ state: "hidden" });
 await page.click("#settings-btn");
 await sheet.getByRole("button", { name: "Switch user" }).click();
 await page.locator("#gate").getByRole("button", { name: /Store clerk/ }).click();
+await startAs(page, "Ben");
 await page.click("[aria-label='Add Dried Mangoes (200g) to sale']");
 await page.click("nav [data-tab=sale]");
 await page.click("#cancel-sale");
@@ -519,6 +532,16 @@ const gap = await view.evaluate((v) => v.querySelector("label.f").getBoundingCli
 assert.ok(gap >= 8, `gap under the add button: ${gap}px`);
 await boss.click("[data-report=sales]");
 step("monthly, fast moving and old stock reports");
+
+// Each sale says who sold it, and the month is split by clerk.
+await boss.click("[data-report=sales]");
+await boss.locator("#view-reports [data-by=Ben]").count();
+await boss.locator("#view-reports .row.sale", { hasText: "Ben" }).first().waitFor();
+await boss.click("[data-report=monthly]");
+await boss.locator("#view-reports .row", { hasText: "Ben" }).getByText("3 sales · 3 items").waitFor();
+if (shots) await boss.screenshot({ path: join(shots, "22-by-clerk.png") });
+await boss.click("[data-report=sales]");
+step("receipts and reports name the clerk");
 
 // Bars too damaged to decode: the camera reads the printed number instead.
 const damaged = await damagedVideo(browser, await mkdtemp(join(tmpdir(), "pos-ocr-")));

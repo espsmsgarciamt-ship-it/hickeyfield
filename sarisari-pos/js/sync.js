@@ -12,7 +12,7 @@ const newId = () => [...crypto.getRandomValues(new Uint8Array(12))].map((b) => b
 
 function record(s, kind, data) {
   if (!s.clerkPhone && !s.manager) return null; // the manager's own phone has nothing to send
-  const event = { id: newId(), kind, at: new Date().toISOString(), ...data };
+  const event = { id: newId(), kind, at: new Date().toISOString(), by: s.cashier, ...data };
   s.outbox.push(event);
   return event.id;
 }
@@ -80,21 +80,27 @@ export function allowClerk(s, address) {
 }
 export const removeClerk = (s, address) => delete s.staff[address];
 
+/** Today's work by person: one shared phone can have had several sellers. */
 export function staffToday(s, now = new Date()) {
   const day = now.toDateString();
-  return Object.entries(s.staff)
-    .filter(([, c]) => c.allowed)
-    .map(([address, c]) => {
-      const events = c.events.filter((e) => new Date(e.at).toDateString() === day).sort((a, b) => b.at.localeCompare(a.at));
-      const sold = events.filter((e) => e.kind === "sale");
-      return {
-        address,
-        name: c.name,
-        lastSeen: c.lastSeen,
-        events,
-        sales: sold.length,
-        total: sold.reduce((a, e) => a + Math.round(e.sale.total * 100), 0) / 100,
-        cancelled: events.filter((e) => e.kind === "cancel").length,
-      };
-    });
+  const people = new Map();
+  for (const phone of Object.values(s.staff).filter((c) => c.allowed)) {
+    for (const e of phone.events) {
+      if (new Date(e.at).toDateString() !== day) continue;
+      const name = (e.kind === "sale" ? e.sale.cashier : e.by) || phone.name;
+      if (!people.has(name)) people.set(name, []);
+      people.get(name).push(e);
+    }
+  }
+  return [...people].map(([name, events]) => {
+    events.sort((a, b) => b.at.localeCompare(a.at));
+    const sold = events.filter((e) => e.kind === "sale");
+    return {
+      name,
+      events,
+      sales: sold.length,
+      total: sold.reduce((a, e) => a + Math.round(e.sale.total * 100), 0) / 100,
+      cancelled: events.filter((e) => e.kind === "cancel").length,
+    };
+  });
 }

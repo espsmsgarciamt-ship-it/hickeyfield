@@ -26,6 +26,20 @@ export function monthly(s, month) {
   return { total: total / 100, profit: profit / 100, count: sales.length, items, withoutCost };
 }
 
+/** A month's sales for each seller, best first. */
+export function byClerk(s, month) {
+  const people = new Map();
+  for (const sale of allSales(s)) {
+    if (!dayOf(sale.at).startsWith(month)) continue;
+    const row = people.get(sale.cashier) ?? { name: sale.cashier, count: 0, items: 0, cents: 0 };
+    row.count += 1;
+    row.items += sale.items;
+    row.cents += cents(sale.total);
+    people.set(sale.cashier, row);
+  }
+  return [...people.values()].sort((a, b) => b.cents - a.cents).map(({ cents: c, ...row }) => ({ ...row, total: c / 100 }));
+}
+
 /** Sales totals for the last `count` months, oldest first. */
 export function byMonth(s, count = 6, now = new Date()) {
   return Array.from({ length: count }, (_, i) => {

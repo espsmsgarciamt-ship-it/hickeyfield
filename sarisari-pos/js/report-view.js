@@ -33,16 +33,23 @@ export function createReportView(app) {
     const profitText = m.items && m.withoutCost === m.items ? "—" : peso(m.profit);
     const stats = () => h("div", { class: "stats" }, stat("Sales", peso(m.total)), stat("Profit", profitText), stat("Transactions", String(m.count)), stat("Items sold", String(m.items)));
     const missing = () => m.withoutCost > 0 && h("p", { class: "note" }, `Profit leaves out ${m.withoutCost} items that have no cost price.`);
+    const clerks = R.byClerk(state, choice.month);
     const paper = () => h("div", { class: "receipt" }, ...present([
       h("b", { class: "big" }, state.storeName),
       h("p", {}, `Monthly report · ${monthName(choice.month)}`),
       [["Sales", peso(m.total)], ["Profit", profitText], ["Transactions", m.count], ["Items sold", m.items]].map(([k, v]) => h("p", {}, `${k}: ${v}`)),
       missing(),
+      clerks.length > 0 && h("p", {}, "Sales by clerk"),
+      clerks.map((c) => h("p", {}, `${c.name}: ${peso(c.total)} (${c.count} sales)`)),
     ]));
     return [
       h("label", { class: "f" }, "Month", select),
       stats(),
       missing(),
+      clerks.length > 0 && [
+        h("h3", {}, "Sales by clerk"),
+        clerks.map((c) => row("🧑", c.name, `${c.count} sales · ${c.items} items`, peso(c.total))),
+      ],
       h("h3", {}, "Sales by month"),
       months.map((x) =>
         h("div", { class: "bar" },

@@ -6,7 +6,7 @@ const num = (v) => (Number.isFinite(v) && v >= 0 && v <= 1e7 ? v : null);
 /** Rebuilds an event field by field; anything malformed is dropped. */
 export function cleanEvent(e) {
   if (!e || typeof e !== "object" || !str(e.id) || Number.isNaN(Date.parse(e.at))) return null;
-  const base = { id: str(e.id, 40), kind: e.kind, at: str(e.at, 40) };
+  const base = { id: str(e.id, 40), kind: e.kind, at: str(e.at, 40), ...(e.by && { by: str(e.by, 30) }) };
   if (e.kind === "cancel") {
     return num(e.total) === null || num(e.items) === null ? null : { ...base, items: e.items, total: e.total, approved: e.approved === true };
   }
