@@ -5,8 +5,8 @@ import { openScanner, closeScanner, setupScanner } from "./scanner.js";
 import { load, save, KEY } from "./storage.js";
 import { receipt } from "./receipt.js";
 import { beep, buzz, unlockSound } from "./sound.js";
-import { speak, totalSentence } from "./speech.js";
-import { LANGUAGES, NUMBERS, currentVoice, saveVoice } from "./voice.js";
+import { speak, totalSentence, changeSentence } from "./speech.js";
+import { LANGUAGES, NUMBERS, CHANGE, currentVoice, saveVoice } from "./voice.js";
 import { createBluetooth } from "./bluetooth.js";
 import { createReportView } from "./report-view.js";
 import { dayOf } from "./reports.js";
@@ -278,6 +278,7 @@ function finishSale() {
   if (sale) {
     bluetooth.sync();
     showReceipt(sale, true);
+    if (currentVoice().change === "auto") sayChange(sale.change);
   }
 }
 
@@ -285,6 +286,8 @@ function showReceipt(sale, justSold = false) {
   open(
     h("h2", {}, justSold ? "Sale complete ✓" : `Sale #${sale.number}`),
     receipt(sale),
+    // Only right after selling: an old receipt is not something to announce.
+    justSold ? button(currentVoice().lang === "fil" ? "🔊 Sabihin ang sukli" : "🔊 Say change", () => sayChange(sale.change), "btn alt", { id: "say-change" }) : "",
     h("div", { class: "two" },
       button("🖨 Print", () => print(receipt(sale))),
       button(justSold ? "New sale" : "Close", () => { close(); if (justSold) { tab = "products"; render(); } }, "btn alt")),
@@ -583,6 +586,11 @@ function sayTotal(total) {
   if (!speak(totalSentence(total, lang, numbers), lang)) toast("This device has no voice.");
 }
 
+function sayChange(change) {
+  const { lang, numbers } = currentVoice();
+  if (!speak(changeSentence(change, lang, numbers), lang)) toast("This device has no voice.");
+}
+
 function voicePicker() {
   const box = h("div", {});
   const chips = (list, key, name) =>
@@ -599,6 +607,8 @@ function voicePicker() {
       chips(LANGUAGES, "lang", "Voice"),
       currentVoice().lang === "fil" && [h("h3", {}, "Numbers in Filipino voice"), chips(NUMBERS, "numbers", "Numbers")],
       button("🔊 Try the voice", () => sayTotal(205), "btn alt", { id: "try-voice" }),
+      h("h3", {}, "Say the change after a sale"),
+      chips(CHANGE, "change", "Say the change"),
     ]));
   draw();
   return box;

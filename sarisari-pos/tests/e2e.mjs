@@ -236,6 +236,30 @@ await phone.locator("#sheet [data-voice=tagalog]").click();
 await phone.keyboard.press("Escape");
 await phone.getByRole("button", { name: "🔊 Sabihin ang total" }).click();
 assert.deepEqual(await phone.evaluate(() => window.calls.splice(0)), [["speak", "Ang total po ay isang daan at walumpung piso.", "fil"]]);
+// The change is spoken after a sale, again on tap, and not at all automatically when switched off.
+const spoken = () => phone.evaluate(() => window.calls.splice(0).filter((c) => c[0] === "speak").map((c) => c[1]));
+const complete = async (cash) => {
+  await phone.locator("#cash").fill(cash);
+  await phone.click("#complete");
+};
+await complete("200");
+const change = "Ang sukli po ninyo ay dalawampung piso. Salamat po!";
+assert.deepEqual(await spoken(), [change]);
+await phone.click("#say-change");
+assert.deepEqual(await spoken(), [change]);
+await phone.getByRole("button", { name: "New sale" }).click();
+await phone.click("#settings-btn");
+await phone.locator("#sheet [data-voice=tap]").click();
+await phone.keyboard.press("Escape");
+await phone.click("[aria-label='Add Dried Mangoes (200g) to sale']");
+await phone.click("nav [data-tab=sale]");
+await complete("180");
+assert.deepEqual(await spoken(), []);
+await phone.click("#say-change");
+assert.deepEqual(await spoken(), ["Eksakto po ang bayad. Salamat po!"]);
+await phone.getByRole("button", { name: "New sale" }).click();
+await phone.click("[aria-label='Add Dried Mangoes (200g) to sale']");
+await phone.click("nav [data-tab=sale]");
 await phone.getByRole("button", { name: "Exact" }).click();
 await phone.click("#complete");
 await phone.getByRole("button", { name: "🖨 Print" }).click();
@@ -250,7 +274,7 @@ await phone.waitForFunction(() => window.calls.some((c) => c[0] === "save"));
 const [, fileName, mime, base64] = await phone.evaluate(() => window.calls.find((c) => c[0] === "save"));
 assert.match(fileName, /^store-backup-.*\.json$/);
 assert.equal(mime, "application/json");
-assert.equal(JSON.parse(Buffer.from(base64, "base64").toString("utf8")).sales.length, 1);
+assert.equal(JSON.parse(Buffer.from(base64, "base64").toString("utf8")).sales.length, 3);
 step("Android bridge handles print, save and back");
 
 // A clerk on the shared phone can sell, and cannot see or change anything private.

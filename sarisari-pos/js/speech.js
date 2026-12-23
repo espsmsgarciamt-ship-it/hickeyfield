@@ -3,17 +3,25 @@ import { tagalog, english, linked } from "./numbers.js";
 
 const unit = (n, name) => `${n} ${name}${n === 1 ? "" : "s"}`;
 
-/** @param lang "en" or "fil"; numbers ("tagalog" or "english") only matters for "fil". */
-export function totalSentence(total, lang = "en", numbers = "tagalog") {
-  const cents = Math.round(total * 100);
+/** An amount in words. numbers ("tagalog" or "english") only matters when lang is "fil". */
+function amountWords(amount, lang, numbers) {
+  const cents = Math.round(amount * 100);
   const [pesos, centavos] = [Math.floor(cents / 100), cents % 100];
   const join = (parts, empty) => parts.filter(Boolean).join(lang === "fil" && numbers === "tagalog" ? " at " : " and ") || empty;
-  if (lang !== "fil") return `Your total is ${join([pesos && unit(pesos, "peso"), centavos && unit(centavos, "centavo")], "0 pesos")}.`;
-  const words =
-    numbers === "english"
-      ? join([pesos && `${english(pesos)} ${pesos === 1 ? "peso" : "pesos"}`, centavos && `${english(centavos)} ${centavos === 1 ? "centavo" : "centavos"}`], "zero pesos")
-      : join([pesos && `${linked(tagalog(pesos))} piso`, centavos && `${linked(tagalog(centavos))} sentimo`], "zero piso");
-  return `Ang total po ay ${words}.`;
+  if (lang !== "fil") return join([pesos && unit(pesos, "peso"), centavos && unit(centavos, "centavo")], "0 pesos");
+  if (numbers === "english") {
+    return join([pesos && `${english(pesos)} ${pesos === 1 ? "peso" : "pesos"}`, centavos && `${english(centavos)} ${centavos === 1 ? "centavo" : "centavos"}`], "zero pesos");
+  }
+  return join([pesos && `${linked(tagalog(pesos))} piso`, centavos && `${linked(tagalog(centavos))} sentimo`], "zero piso");
+}
+
+export const totalSentence = (total, lang = "en", numbers = "tagalog") =>
+  `${lang === "fil" ? "Ang total po ay" : "Your total is"} ${amountWords(total, lang, numbers)}.`;
+
+export function changeSentence(change, lang = "en", numbers = "tagalog") {
+  const fil = lang === "fil";
+  if (Math.round(change * 100) === 0) return fil ? "Eksakto po ang bayad. Salamat po!" : "Exact payment. Thank you!";
+  return `${fil ? "Ang sukli po ninyo ay" : "Your change is"} ${amountWords(change, lang, numbers)}. ${fil ? "Salamat po!" : "Thank you!"}`;
 }
 
 /** Returns false if this device has no way to speak. */

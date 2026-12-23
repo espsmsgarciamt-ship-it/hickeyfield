@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { totalSentence } from "../js/speech.js";
+import { totalSentence, changeSentence } from "../js/speech.js";
 
 test("says pesos and centavos in words a voice reads well", () => {
   assert.equal(totalSentence(145), "Your total is 145 pesos.");
@@ -27,4 +27,12 @@ test("Filipino with English numbers", () => {
   assert.equal(totalSentence(205, "fil", "english"), "Ang total po ay two hundred five pesos.");
   assert.equal(totalSentence(1, "fil", "english"), "Ang total po ay one peso.");
   assert.equal(totalSentence(21045.75, "fil", "english"), "Ang total po ay twenty-one thousand forty-five pesos and seventy-five centavos.");
+});
+
+test("says the change after a sale, or that the payment was exact", () => {
+  assert.equal(changeSentence(95, "en"), "Your change is 95 pesos. Thank you!");
+  assert.equal(changeSentence(95, "fil", "tagalog"), "Ang sukli po ninyo ay siyamnapu't limang piso. Salamat po!");
+  assert.equal(changeSentence(95, "fil", "english"), "Ang sukli po ninyo ay ninety-five pesos. Salamat po!");
+  assert.equal(changeSentence(0, "en"), "Exact payment. Thank you!");
+  assert.equal(changeSentence(0, "fil", "tagalog"), "Eksakto po ang bayad. Salamat po!");
 });
