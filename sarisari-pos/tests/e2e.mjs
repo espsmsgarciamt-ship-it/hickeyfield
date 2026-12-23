@@ -59,6 +59,8 @@ const signIn = async (target) => {
 await page.goto(url);
 await signIn(page);
 assert.equal(await page.locator("[data-product]").count(), 50);
+const addBox = await page.locator("#add-product").boundingBox();
+assert.ok(addBox && addBox.y + addBox.height < 500, "Add product is visible without scrolling");
 await shot("1-products");
 
 // Unknown barcode from the camera opens the add form with the name filled in.
