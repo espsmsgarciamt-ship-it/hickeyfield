@@ -9,7 +9,7 @@ The starting product list comes from there; the screens and code were rewritten.
 - Adds a new product when the barcode is unknown (name filled from Open Food Facts when it is listed)
 - Creates barcodes for items without one, and prints stickers
 - Your own categories
-- A "Say total" button reads the amount aloud for the customer
+- A "Say total" button reads the amount aloud for the customer, in English or Filipino (Tagalog or English numbers)
 - Cash sales with change and a narrow printable receipt
 - Reports: sales, monthly sales and profit, fast moving products, and old or expiring stock from the dates
   entered when stock arrives

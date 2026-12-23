@@ -217,9 +217,20 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
-        public void speak(String sentence) {
+        public void speak(String sentence, String lang) {
             runOnUiThread(() -> {
-                if (voiceReady && voice.speak(sentence, TextToSpeech.QUEUE_FLUSH, null, "total") == TextToSpeech.SUCCESS) return;
+                if (voiceReady) {
+                    if (!"fil".equals(lang)) {
+                        voice.setLanguage(Locale.US);
+                    } else if (voice.setLanguage(new Locale("fil", "PH")) < TextToSpeech.LANG_AVAILABLE
+                            && voice.setLanguage(new Locale("tl", "PH")) < TextToSpeech.LANG_AVAILABLE) {
+                        // Still speak, with whatever voice there is, and say how to get a better one.
+                        voice.setLanguage(Locale.US);
+                        Toast.makeText(MainActivity.this, "No Filipino voice on this phone. Download it in Text-to-speech settings.",
+                                Toast.LENGTH_LONG).show();
+                    }
+                    if (voice.speak(sentence, TextToSpeech.QUEUE_FLUSH, null, "total") == TextToSpeech.SUCCESS) return;
+                }
                 Toast.makeText(MainActivity.this, "No voice on this phone. Check Text-to-speech in Settings.",
                         Toast.LENGTH_LONG).show();
             });

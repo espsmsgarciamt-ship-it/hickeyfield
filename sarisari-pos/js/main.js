@@ -6,6 +6,7 @@ import { load, save, KEY } from "./storage.js";
 import { receipt } from "./receipt.js";
 import { beep, buzz, unlockSound } from "./sound.js";
 import { speak, totalSentence } from "./speech.js";
+import { LANGUAGES, NUMBERS, currentVoice, saveVoice } from "./voice.js";
 import { createBluetooth } from "./bluetooth.js";
 import { createReportView } from "./report-view.js";
 import { dayOf } from "./reports.js";
@@ -181,7 +182,7 @@ function renderSale() {
         h("b", { class: "price" }, peso(l.total)),
         button("✕", () => removeLine(l), "drop", { "aria-label": `Take off ${l.name}` }))),
     h("div", { class: "total" }, h("span", {}, "Total"), h("b", { id: "total" }, peso(total))),
-    button("🔊 Say total", () => speak(totalSentence(total)) || toast("This device has no voice."), "btn alt", { id: "say-total" }),
+    button(currentVoice().lang === "fil" ? "🔊 Sabihin ang total" : "🔊 Say total", () => sayTotal(total), "btn alt", { id: "say-total" }),
     h("label", { class: "f" }, "Cash received (₱)", input),
     h("div", { class: "chips" }, quick.map(([label, value]) => button(label, () => { input.value = value; update(); }, "chip"))),
     h("div", { class: "change" }, h("span", {}, "Change"), change),
@@ -577,6 +578,32 @@ function sendDialog() {
   );
 }
 
+function sayTotal(total) {
+  const { lang, numbers } = currentVoice();
+  if (!speak(totalSentence(total, lang, numbers), lang)) toast("This device has no voice.");
+}
+
+function voicePicker() {
+  const box = h("div", {});
+  const chips = (list, key, name) =>
+    h("div", { class: "tabs", role: "group", "aria-label": name },
+      list.map(([id, label]) =>
+        button(label, () => {
+          saveVoice({ ...currentVoice(), [key]: id });
+          draw();
+          render();
+        }, `chip${currentVoice()[key] === id ? " on" : ""}`, { "data-voice": id })));
+  const draw = () =>
+    box.replaceChildren(...present([
+      h("h3", {}, "Voice for the total"),
+      chips(LANGUAGES, "lang", "Voice"),
+      currentVoice().lang === "fil" && [h("h3", {}, "Numbers in Filipino voice"), chips(NUMBERS, "numbers", "Numbers")],
+      button("🔊 Try the voice", () => sayTotal(205), "btn alt", { id: "try-voice" }),
+    ]));
+  draw();
+  return box;
+}
+
 function themePicker() {
   return [
     h("h3", {}, "Color theme"),
@@ -631,6 +658,7 @@ function settings() {
     h("h2", {}, "Settings"),
     save,
     themePicker(),
+    voicePicker(),
     isManager() ? forManager() : state.clerkPhone && [
       h("h3", {}, "Prices"),
       bluetooth.available && button("📶 Connect to manager", bluetooth.connectScreen, "btn alt"),
