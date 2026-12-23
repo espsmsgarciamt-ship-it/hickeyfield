@@ -12,6 +12,7 @@ The starting product list comes from there; the screens and code were rewritten.
 - A "Say total" button reads the amount aloud for the customer, in English or Filipino (Tagalog or English numbers),
   and says the change after a sale, automatically or on tap
 - Clerks pick their name when they start; receipts and reports show who sold, with sales by clerk
+- Works on phones and tablets; held sideways, products and the current sale sit side by side
 - Cash sales with change and a narrow printable receipt
 - Reports: sales, monthly sales and profit, fast moving products, and old or expiring stock from the dates
   entered when stock arrives

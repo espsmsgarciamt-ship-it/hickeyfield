@@ -91,7 +91,9 @@ class BluetoothSync {
     }
 
     void start() {
-        ready(() -> {
+        ready(new Runnable() {
+            @Override
+            public void run() {
             if (server != null) {
                 state(true, null);
                 return;
@@ -105,11 +107,18 @@ class BluetoothSync {
             }
             activity.getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
             BluetoothServerSocket listening = server;
-            new Thread(() -> {
+            new Thread(new Runnable() {
+                @Override
+                public void run() {
                 while (server == listening) {
                     try {
                         BluetoothSocket socket = listening.accept();
-                        new Thread(() -> answer(socket)).start();
+                        new Thread(new Runnable() {
+                            @Override
+                            public void run() {
+                                answer(socket);
+                            }
+                        }).start();
                     } catch (IOException e) {
                         break;
                     }
@@ -118,8 +127,10 @@ class BluetoothSync {
                     server = null;
                     state(false, "Bluetooth receiving stopped. Turn it on again.");
                 }
+                }
             }).start();
             state(true, null);
+            }
         });
     }
 
@@ -133,7 +144,9 @@ class BluetoothSync {
     }
 
     void devices() {
-        ready(() -> {
+        ready(new Runnable() {
+            @Override
+            public void run() {
             try {
                 JSONArray list = new JSONArray();
                 for (BluetoothDevice device : BluetoothAdapter.getDefaultAdapter().getBondedDevices()) {
@@ -143,12 +156,18 @@ class BluetoothSync {
             } catch (JSONException | SecurityException e) {
                 failed("Could not read the paired phones.");
             }
+            }
         });
     }
 
     /** Clerk: connect, send the request, wait for the answer. */
     void sync(String address, String request) {
-        ready(() -> new Thread(() -> {
+        ready(new Runnable() {
+            @Override
+            public void run() {
+                new Thread(new Runnable() {
+                    @Override
+                    public void run() {
             BluetoothSocket socket = null;
             Timer limit = new Timer();
             try {
@@ -164,7 +183,10 @@ class BluetoothSync {
                 limit.cancel();
                 if (socket != null) close(socket);
             }
-        }).start());
+                    }
+                }).start();
+            }
+        });
     }
 
     /** Manager: one clerk has connected. Hand the request to the web app and send back its answer. */
@@ -200,11 +222,14 @@ class BluetoothSync {
     void reply(int id, String reply) {
         SynchronousQueue<String> queue = waiting.get(id);
         if (queue == null) return;
-        new Thread(() -> {
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
             try {
                 queue.offer(reply, 5, TimeUnit.SECONDS);
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
+            }
             }
         }).start();
     }

@@ -16,7 +16,8 @@ cp -r "$here/../index.html" "$here/../style.css" "$here/../js" "$here/../vendor"
 aapt2 compile --dir "$here/res" -o "$work/res.zip"
 aapt2 link -I "$jar" --manifest "$here/AndroidManifest.xml" -A "$work/assets" -o "$work/app.apk" "$work/res.zip"
 javac -nowarn --release 8 -classpath "$jar" -d "$work/classes" "$here"/java/io/github/sarisaripos/*.java
-dalvik-exchange --dex --min-sdk-version=26 --output="$work/classes.dex" "$work/classes"
+# No --min-sdk-version=26: without it dx refuses lambdas rather than building an app that crashes.
+dalvik-exchange --dex --output="$work/classes.dex" "$work/classes"
 (cd "$work" && zip -q app.apk classes.dex)
 zipalign -f 4 "$work/app.apk" "$work/aligned.apk"
 apksigner sign --ks "$KEYSTORE" --ks-pass env:KEYSTORE_PASS --out "$out" "$work/aligned.apk"

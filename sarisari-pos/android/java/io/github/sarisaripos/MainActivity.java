@@ -48,6 +48,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle saved) {
         super.onCreate(saved);
+        CrashReport.install(this);
         web = new WebView(this);
         setContentView(web);
 
@@ -59,13 +60,25 @@ public class MainActivity extends Activity {
         settings.setAllowContentAccess(false);
         web.addJavascriptInterface(new Bridge(), "AndroidBridge");
 
-        voice = new TextToSpeech(this, status -> {
-            voiceReady = status == TextToSpeech.SUCCESS;
-            if (voiceReady) voice.setLanguage(Locale.US);
+        voice = new TextToSpeech(this, new TextToSpeech.OnInitListener() {
+            @Override
+            public void onInit(int status) {
+                voiceReady = status == TextToSpeech.SUCCESS;
+                if (voiceReady) voice.setLanguage(Locale.US);
+            }
         });
 
-        bluetooth = new BluetoothSync(this, message -> runOnUiThread(() ->
-                web.evaluateJavascript("window.onBluetooth && window.onBluetooth(" + message + ")", null)));
+        bluetooth = new BluetoothSync(this, new BluetoothSync.Page() {
+            @Override
+            public void send(final String message) {
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        web.evaluateJavascript("window.onBluetooth && window.onBluetooth(" + message + ")", null);
+                    }
+                });
+            }
+        });
 
         web.setWebViewClient(new WebViewClient() {
             @Override
@@ -113,6 +126,7 @@ public class MainActivity extends Activity {
         });
 
         web.loadUrl("https://" + HOST + "/index.html");
+        CrashReport.showLast(this);
     }
 
     private void grantCamera(PermissionRequest request) {
@@ -177,38 +191,64 @@ public class MainActivity extends Activity {
 
     @Override
     public void onBackPressed() {
-        web.evaluateJavascript("window.androidBack ? window.androidBack() : false", handled -> {
-            if (!"true".equals(handled)) finish();
+        web.evaluateJavascript("window.androidBack ? window.androidBack() : false", new ValueCallback<String>() {
+            @Override
+            public void onReceiveValue(String handled) {
+                if (!"true".equals(handled)) finish();
+            }
         });
     }
 
     private class Bridge {
         @JavascriptInterface
         public void print(String title) {
-            runOnUiThread(() -> {
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
                 PrintManager printer = (PrintManager) getSystemService(Context.PRINT_SERVICE);
                 printer.print(title, web.createPrintDocumentAdapter(title), new PrintAttributes.Builder().build());
+                }
             });
         }
 
         @JavascriptInterface
         public void bluetoothStart() {
-            runOnUiThread(() -> bluetooth.start());
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    bluetooth.start();
+                }
+            });
         }
 
         @JavascriptInterface
         public void bluetoothStop() {
-            runOnUiThread(() -> bluetooth.stop());
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    bluetooth.stop();
+                }
+            });
         }
 
         @JavascriptInterface
         public void bluetoothDevices() {
-            runOnUiThread(() -> bluetooth.devices());
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    bluetooth.devices();
+                }
+            });
         }
 
         @JavascriptInterface
         public void bluetoothSync(String address, String request) {
-            runOnUiThread(() -> bluetooth.sync(address, request));
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    bluetooth.sync(address, request);
+                }
+            });
         }
 
         @JavascriptInterface
@@ -218,7 +258,9 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public void speak(String sentence, String lang) {
-            runOnUiThread(() -> {
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
                 if (voiceReady) {
                     if (!"fil".equals(lang)) {
                         voice.setLanguage(Locale.US);
@@ -233,17 +275,25 @@ public class MainActivity extends Activity {
                 }
                 Toast.makeText(MainActivity.this, "No voice on this phone. Check Text-to-speech in Settings.",
                         Toast.LENGTH_LONG).show();
+                }
             });
         }
 
         @JavascriptInterface
         public void setColor(String hex) {
-            runOnUiThread(() -> getWindow().setStatusBarColor(Color.parseColor(hex)));
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    getWindow().setStatusBarColor(Color.parseColor(hex));
+                }
+            });
         }
 
         @JavascriptInterface
         public void shareFile(String name, String base64) {
-            runOnUiThread(() -> {
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
                 try {
                     File file = ShareProvider.file(MainActivity.this, name);
                     try (OutputStream out = new FileOutputStream(file)) {
@@ -259,18 +309,22 @@ public class MainActivity extends Activity {
                 } catch (Exception e) {
                     Toast.makeText(MainActivity.this, "Could not share the file", Toast.LENGTH_LONG).show();
                 }
+                }
             });
         }
 
         @JavascriptInterface
         public void saveFile(String name, String mime, String base64) {
-            runOnUiThread(() -> {
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
                 pendingSave = Base64.decode(base64, Base64.DEFAULT);
                 Intent save = new Intent(Intent.ACTION_CREATE_DOCUMENT)
                         .addCategory(Intent.CATEGORY_OPENABLE)
                         .setType(mime)
                         .putExtra(Intent.EXTRA_TITLE, name);
                 startActivityForResult(save, SAVE_FILE);
+                }
             });
         }
     }

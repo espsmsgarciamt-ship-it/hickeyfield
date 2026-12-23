@@ -84,7 +84,7 @@ body[data-role=clerk] nav [data-tab=sale]{order:1}
 .themes{display:flex;flex-wrap:wrap;gap:8px}
 
 @media (min-width:900px){
-  main{max-width:1100px;display:grid;grid-template-columns:3fr 2fr;gap:10px;align-items:start}
+  main{max-width:1100px;display:grid;grid-template-columns:minmax(0,3fr) minmax(390px,2fr);gap:10px;align-items:start}
   /* Products and the current sale sit side by side on a computer. */
   body:not([data-tab=reports]) #view-products,body:not([data-tab=reports]) #view-sale{display:block!important}
   body[data-tab=reports] #view-reports{grid-column:1/-1}

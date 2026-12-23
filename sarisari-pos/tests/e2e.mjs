@@ -543,6 +543,27 @@ if (shots) await boss.screenshot({ path: join(shots, "22-by-clerk.png") });
 await boss.click("[data-report=sales]");
 step("receipts and reports name the clerk");
 
+// Tablets: nothing spills sideways, and sideways the sale column is wide enough to read.
+await boss.click("nav [data-tab=products]");
+await boss.click("[aria-label='Add Banana Chips (200g) to sale']");
+for (const [width, height] of [[600, 960], [800, 1280], [960, 600], [1280, 800]]) {
+  await boss.setViewportSize({ width, height });
+  assert.ok((await boss.evaluate(() => document.documentElement.scrollWidth)) <= width, `spills at ${width}px`);
+  if (width >= 900) {
+    const column = (await boss.locator("#view-sale").boundingBox()).width;
+    assert.ok(column >= 360, `sale column is ${column}px at ${width}px`);
+  }
+}
+await boss.setViewportSize({ width: 390, height: 844 });
+step("tablet layouts");
+
+// An error shows on screen instead of a silent blank page.
+await boss.evaluate(() => setTimeout(() => { throw new Error("test failure"); }));
+await boss.getByText("App error. Take a screenshot").waitFor();
+errors.splice(errors.indexOf("test failure"), 1);
+await boss.click("#app-error");
+step("errors are shown");
+
 // Bars too damaged to decode: the camera reads the printed number instead.
 const damaged = await damagedVideo(browser, await mkdtemp(join(tmpdir(), "pos-ocr-")));
 const second = await chromium.launch({ args: ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream", `--use-file-for-fake-video-capture=${damaged}`] });
