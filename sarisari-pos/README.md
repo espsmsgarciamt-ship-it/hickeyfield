@@ -11,6 +11,9 @@ The starting product list comes from there; the screens and code were rewritten.
 - Your own categories
 - Cash sales with change and a narrow printable receipt
 - Sales report, editable store name, backup export and import
+- Manager (PIN) and store clerk roles; only the manager sees cost prices
+- Price list file for clerk phones, without cost prices
+- Green, blue, pink, gradient and dark themes
 
 ## Run it
 
@@ -20,6 +23,9 @@ No build step. On a computer:
 
 On a phone the camera only works over **https**, so host the folder on any static host
 (GitHub Pages, Netlify, Cloudflare Pages).
+
+The PIN keeps a clerk on a shared phone out of the manager screens. It is not strong security:
+the data on that phone is not encrypted.
 
 Data is saved in that browser only. Use Settings → Export backup to keep a copy or move it.
 

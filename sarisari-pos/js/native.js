@@ -5,11 +5,30 @@ export function printPage(title) {
   else window.print();
 }
 
+const toBase64 = (blob) =>
+  new Promise((resolve) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result.split(",")[1]);
+    reader.readAsDataURL(blob);
+  });
+
+/** Sends a file to another app (Messenger, Bluetooth…). Saves it instead where sharing is not possible. */
+export async function shareFile(name, text) {
+  if (window.AndroidBridge) return window.AndroidBridge.shareFile(name, await toBase64(new Blob([text])));
+  const file = new File([text], name, { type: "application/json" });
+  if (navigator.canShare?.({ files: [file] })) {
+    try {
+      return await navigator.share({ files: [file] });
+    } catch (error) {
+      if (error.name === "AbortError") return;
+    }
+  }
+  saveBlob(name, file);
+}
+
 export function saveBlob(name, blob) {
   if (window.AndroidBridge) {
-    const reader = new FileReader();
-    reader.onload = () => window.AndroidBridge.saveFile(name, blob.type, reader.result.split(",")[1]);
-    reader.readAsDataURL(blob);
+    toBase64(blob).then((data) => window.AndroidBridge.saveFile(name, blob.type, data));
     return;
   }
   const link = document.createElement("a");

@@ -4,12 +4,16 @@ import { eanSvg, isEan13, nextStoreCode } from "./ean.js";
 import { openScanner, closeScanner, setupScanner } from "./scanner.js";
 import { load, save, KEY } from "./storage.js";
 import { receipt } from "./receipt.js";
-import { printPage, saveBlob } from "./native.js";
+import { printPage, saveBlob, shareFile } from "./native.js";
+import { showGate } from "./gate.js";
+import { THEMES, currentTheme, applyTheme } from "./theme.js";
 
 let { state, problem } = load();
 let tab = "products";
 let category = "all";
 let cash = "";
+let role = null; // "manager" or "clerk" once someone has signed in
+const isManager = () => role === "manager";
 
 const ICONS = ["🧴", "🧼", "🚬", "✏️", "💊", "📦", "🍿", "🥤", "🧂", "🍞", "🐟", "🍡", "🍬", "🥫", "🧊", "🔋"];
 const sheet = $("#sheet");
@@ -59,6 +63,9 @@ function print(node) {
 /* ---------- screens ---------- */
 
 function render() {
+  document.body.dataset.role = role ?? "clerk";
+  if (!isManager() && tab === "reports") tab = "products";
+  $("#eyebrow").textContent = isManager() ? "👩‍💼 Manager" : "🧑 Store clerk";
   if (category !== "all" && !state.categories.some((c) => c.id === category)) category = "all";
   $("#store-name").textContent = state.storeName;
   document.title = `${state.storeName} — POS`;
@@ -78,8 +85,8 @@ function renderProducts() {
   $("#chips").replaceChildren(
     chip("all", "All"),
     ...state.categories.map((c) => chip(c.id, c.name)),
-    button("＋", () => categoryForm(), "chip add", { "aria-label": "New category" }),
-    button("Manage", manageCategories, "chip add"),
+    button("＋", () => categoryForm(), "chip add manager", { "aria-label": "New category" }),
+    button("Manage", manageCategories, "chip add manager"),
   );
   const list = S.filterProducts(state, $("#search").value, category);
   $("#product-list").replaceChildren(
@@ -138,6 +145,7 @@ function renderSale() {
 }
 
 function renderReports() {
+  if (!isManager()) return $("#view-reports").replaceChildren();
   const r = S.report(state);
   const stat = (label, value, wide) => h("div", { class: `stat${wide ? " wide" : ""}` }, h("small", {}, label), h("b", {}, value));
   $("#view-reports").replaceChildren(
@@ -201,10 +209,12 @@ async function lookupName(code) {
 }
 
 function productForm({ id, barcode = "", sell = false, draft }) {
+  if (!isManager()) return barcode ? toast("New barcode. Ask the manager to add this product.") : undefined;
   const product = id == null ? undefined : S.getProduct(state, id);
-  const v = draft ?? product ?? { name: "", price: "", stock: "", category: category === "all" ? S.OTHERS : category, barcode };
+  const v = draft ?? product ?? { name: "", cost: "", price: "", stock: "", category: category === "all" ? S.OTHERS : category, barcode };
   const name = field("Product name", { name: "name", value: v.name, maxlength: 80 });
-  const price = field("Price (₱)", { name: "price", type: "number", inputmode: "decimal", min: 0, step: "0.01", value: v.price });
+  const cost = field("Cost price / puhunan (₱)", { name: "cost", type: "number", inputmode: "decimal", min: 0, step: "0.01", value: v.cost ?? "" });
+  const price = field("Selling price (₱)", { name: "price", type: "number", inputmode: "decimal", min: 0, step: "0.01", value: v.price });
   const stock = field("Stock", { name: "stock", type: "number", inputmode: "numeric", min: 0, step: 1, value: v.stock });
   const code = field("Barcode", { name: "barcode", value: v.barcode, maxlength: 64, placeholder: "Scan or type" });
   const select = h("select", { name: "category" },
@@ -212,11 +222,19 @@ function productForm({ id, barcode = "", sell = false, draft }) {
     h("option", { value: "__new" }, "＋ New category"));
   select.value = S.getCategory(state, v.category).id;
   const note = h("p", { class: "note" });
+  const profit = h("b", { id: "profit" });
+  const margin = () => {
+    const [c, p] = [cost, price].map((f) => f.querySelector("input").value);
+    profit.textContent = c === "" || p === "" ? "—" : peso(Math.round((p - c) * 100) / 100);
+  };
+  cost.addEventListener("input", margin);
+  price.addEventListener("input", margin);
+  margin();
   const codeInput = code.querySelector("input");
   const nameInput = name.querySelector("input");
 
   const read = () => ({
-    name: nameInput.value, price: price.querySelector("input").value, stock: stock.querySelector("input").value,
+    name: nameInput.value, cost: cost.querySelector("input").value, price: price.querySelector("input").value, stock: stock.querySelector("input").value,
     category: select.value === "__new" ? v.category : select.value, barcode: codeInput.value,
   });
   let previous = select.value;
@@ -251,7 +269,9 @@ function productForm({ id, barcode = "", sell = false, draft }) {
     barcode && h("p", { class: "note" }, "This barcode is not in your list yet."),
     h("form", { onsubmit: submit, novalidate: true },
       name, note,
-      h("div", { class: "two" }, price, stock),
+      h("div", { class: "two" }, cost, price),
+      h("div", { class: "change", style: "margin:0 0 10px" }, h("span", {}, "Profit each"), profit),
+      stock,
       h("label", { class: "f" }, "Category", select),
       code,
       h("div", { class: "two" },
@@ -372,45 +392,117 @@ function manageCategories() {
   );
 }
 
-/* ---------- settings and backup ---------- */
+/* ---------- settings, sharing and backup ---------- */
+
+const today = () => new Date().toISOString().slice(0, 10);
+
+// One hidden file picker, used by Settings and by the sign-in screen.
+const picker = h("input", { type: "file", accept: ".json,.txt,application/json", hidden: true, id: "import-file" });
+document.body.append(picker);
+picker.addEventListener("change", async () => {
+  if (!picker.files[0]) return;
+  try {
+    const { kind, data } = S.readFile(await picker.files[0].text());
+    if (kind === "prices") {
+      const next = S.applyPriceList(state, data);
+      if (!confirm("Load this price list? Products and prices on this phone will be replaced.")) return;
+      if (!act(() => { state = next; })) return;
+      close();
+      $("#gate").close();
+      enter("clerk");
+      toast("Price list loaded.");
+    } else {
+      // A full backup holds cost prices and sales, so only a signed-in manager may load it.
+      if (!isManager()) throw new Error("Only the manager can load a full backup.");
+      if (!confirm("Replace everything on this device with the backup?")) return;
+      if (!act(() => { state = data; })) return;
+      close();
+      toast("Backup restored.");
+      start();
+    }
+  } catch (error) {
+    toast(error.message);
+  } finally {
+    picker.value = "";
+  }
+});
+const importFile = () => picker.click();
+
+function sendDialog() {
+  open(
+    h("h2", {}, "Send to another phone"),
+    h("p", { class: "note" }, "A price list has products and selling prices, with no cost prices or sales."),
+    button("📤 Share price list", () => shareFile(`price-list-${today()}.json`, S.exportPriceList(state))),
+    button("⬇ Save price list", () => saveBlob(`price-list-${today()}.json`, new Blob([S.exportPriceList(state)], { type: "application/json" })), "btn alt"),
+    h("h3", {}, "For another manager"),
+    h("p", { class: "note" }, "A full backup has everything, including cost prices. Never send it to a clerk."),
+    button("🔒 Share full backup", () => shareFile(`store-backup-${today()}.json`, S.exportBackup(state)), "btn alt"),
+    button("Back", settings, "ghost"),
+  );
+}
+
+function themePicker() {
+  return [
+    h("h3", {}, "Color theme"),
+    h("div", { class: "themes" }, THEMES.map(([id, name]) =>
+      button(name, () => { applyTheme(id); settings(); }, `chip${currentTheme() === id ? " on" : ""}`, { "aria-pressed": String(currentTheme() === id) }))),
+  ];
+}
 
 function settings() {
   const store = field("Store name", { value: state.storeName, maxlength: 40 });
   const cashier = field("Cashier name", { value: state.cashier, maxlength: 30 });
-  const file = h("input", { type: "file", accept: ".json,application/json", hidden: true, id: "import-file" });
-  file.addEventListener("change", async () => {
-    if (!file.files[0]) return;
-    try {
-      const next = S.parseBackup(await file.files[0].text());
-      if (!confirm("Replace everything on this device with the backup?")) return;
-      if (act(() => { state = next; })) { close(); toast("Backup restored."); }
-    } catch (error) {
-      toast(error.message);
-    } finally {
-      file.value = "";
+  if (!isManager()) store.hidden = true;
+  const save = h("form", { onsubmit: (e) => {
+    e.preventDefault();
+    if (act(() => S.saveSettings(state, { storeName: store.querySelector("input").value, cashier: cashier.querySelector("input").value }))) {
+      close();
+      toast("Saved.");
     }
-  });
-  open(
-    h("h2", {}, "Settings"),
-    h("form", { onsubmit: (e) => {
-      e.preventDefault();
-      if (act(() => S.saveSettings(state, { storeName: store.querySelector("input").value, cashier: cashier.querySelector("input").value }))) {
-        close();
-        toast("Saved.");
-      }
-    } }, store, cashier, h("button", { class: "btn" }, "Save")),
-    h("h3", {}, "Backup"),
-    button("⬇ Export backup", () => {
-      saveBlob(`store-backup-${new Date().toISOString().slice(0, 10)}.json`, new Blob([S.exportBackup(state)], { type: "application/json" }));
-    }, "btn alt"),
-    button("⬆ Import backup", () => file.click(), "btn alt"),
-    file,
+  } }, store, cashier, h("button", { class: "btn" }, "Save"));
+
+  const forManager = () => [
+    h("h3", {}, "Other phones"),
+    button("📤 Send to another phone", sendDialog, "btn alt"),
+    button("⬇ Export backup", () => saveBlob(`store-backup-${today()}.json`, new Blob([S.exportBackup(state)], { type: "application/json" })), "btn alt"),
+    button("⬆ Import backup", importFile, "btn alt"),
     h("h3", {}, "Start over"),
     button("Restock & reset sales", () => {
       if (confirm("Restock all items and erase the sales records?") && act(() => S.restockAndReset(state))) close();
     }, "btn danger"),
+  ];
+
+  open(
+    h("h2", {}, "Settings"),
+    save,
+    themePicker(),
+    isManager() ? forManager() : state.clerkPhone && [h("h3", {}, "Prices"), button("⬆ Import price list", importFile, "btn alt")],
+    button("Switch user", () => { close(); signIn(); }, "btn alt"),
     button("Close", close, "ghost"),
   );
+}
+
+/* ---------- signing in ---------- */
+
+function enter(who) {
+  role = who;
+  tab = "products";
+  cash = "";
+  render();
+}
+
+const signIn = () => showGate({ state: () => state, persist: () => save(state), enter, importFile });
+
+// A clerk's own phone goes straight to selling. Anywhere else, ask who it is.
+function start() {
+  if (state.clerkPhone) {
+    $("#gate").close();
+    enter("clerk");
+  } else {
+    role = null;
+    render();
+    signIn();
+  }
 }
 
 /* ---------- start ---------- */
@@ -421,6 +513,7 @@ $("#settings-btn").addEventListener("click", settings);
 $("#add-product").addEventListener("click", () => productForm({}));
 $("#search").addEventListener("input", renderProducts);
 setupScanner((code) => {
+  if (!role || $("#gate").open) return;
   if (sheet.open) {
     const box = sheet.querySelector("[name=barcode]");
     if (box) box.value = code;
@@ -435,6 +528,7 @@ window.addEventListener("storage", (e) => {
 });
 // The phone's Back button: close what is open, then go to Products, then leave.
 window.androidBack = () => {
+  if ($("#gate").open) return false;
   if ($("#scanner").open) closeScanner();
   else if (sheet.open) close();
   else if (tab !== "products") {
@@ -443,5 +537,9 @@ window.androidBack = () => {
   } else return false;
   return true;
 };
-render();
+// The sign-in screen cannot be dismissed.
+$("#gate").addEventListener("cancel", (e) => e.preventDefault());
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && $("#gate").open) e.preventDefault(); });
+applyTheme();
+start();
 if (problem) toast(problem);

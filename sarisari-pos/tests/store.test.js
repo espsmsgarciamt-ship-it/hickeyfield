@@ -99,3 +99,64 @@ test("refuses cash so large that the saved sale could not be read back", () => {
   S.checkout(s, 1e7);
   assert.doesNotThrow(() => S.parseBackup(S.exportBackup(s)));
 });
+
+test("keeps an optional cost price", () => {
+  const s = fresh();
+  assert.equal(S.getProduct(s, 1).cost, null);
+  const p = S.saveProduct(s, { ...crackers, cost: "40" });
+  assert.equal(p.cost, 40);
+  assert.equal(S.saveProduct(s, { ...crackers, id: p.id, cost: "" }).cost, null);
+  assert.throws(() => S.saveProduct(s, { ...crackers, id: p.id, cost: -1 }), /cost/i);
+  S.saveProduct(s, { ...crackers, id: p.id, cost: 40 });
+  S.saveProduct(s, { ...crackers, id: p.id });
+  assert.equal(p.cost, 40, "saving without a cost field keeps it");
+});
+
+test("manager PIN is checked and never stored as typed", async () => {
+  const s = fresh();
+  await assert.rejects(S.setPin(s, "12"), /4/);
+  await assert.rejects(S.setPin(s, "abcd"));
+  await S.setPin(s, "4821");
+  assert.ok(!S.exportBackup(s).includes('"4821"'));
+  assert.equal(await S.checkPin(s, "4821"), true);
+  assert.equal(await S.checkPin(s, "0000"), false);
+  assert.equal(await S.checkPin(S.parseBackup(S.exportBackup(s)), "4821"), true);
+});
+
+test("a price list holds no cost prices, sales or PIN", async () => {
+  const s = fresh();
+  await S.setPin(s, "4821");
+  S.saveProduct(s, { ...crackers, cost: 41.5 });
+  S.addToCart(s, 1, 1);
+  S.checkout(s, 500);
+  const file = S.exportPriceList(s);
+  assert.ok(!/"cost"|41\.5|"pin"|"sales"/.test(file));
+  assert.equal(S.readFile(file).kind, "prices");
+  assert.equal(S.readFile(S.exportBackup(s)).kind, "backup");
+});
+
+test("importing a price list makes a clerk phone and keeps its own sales", () => {
+  const manager = fresh();
+  S.saveSettings(manager, { storeName: "Tindahan ni Maria", cashier: "Maria" });
+  S.saveProduct(manager, { ...crackers, cost: 40 });
+  const clerk = fresh();
+  clerk.cashier = "Ben";
+  S.addToCart(clerk, 1, 1);
+  S.checkout(clerk, 500);
+  S.addToCart(clerk, 2, 1);
+  const next = S.applyPriceList(clerk, S.readFile(S.exportPriceList(manager)).data);
+  assert.equal(next.clerkPhone, true);
+  assert.equal(next.storeName, "Tindahan ni Maria");
+  assert.equal(next.cashier, "Ben");
+  assert.equal(next.sales.length, 1);
+  assert.equal(next.cart.length, 0);
+  assert.equal(next.pin, null);
+  assert.equal(S.findByBarcode(next, "4800016644931").cost, null);
+  assert.equal(S.parseBackup(S.exportBackup(next)).clerkPhone, true);
+});
+
+test("a phone with a manager PIN refuses a price list", async () => {
+  const s = fresh();
+  await S.setPin(s, "4821");
+  assert.throws(() => S.applyPriceList(s, S.readFile(S.exportPriceList(s)).data), /manager/i);
+});

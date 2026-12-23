@@ -19,12 +19,14 @@ export function createState() {
     cashier: "Aling Neneng",
     categories: SEED_CATEGORIES.map(([id, name, icon]) => ({ id, name, icon })),
     products: SEED_PRODUCTS.map(([id, name, price, stock, category]) => ({
-      id, name, price, stock, restock: stock, category, barcode: "",
+      id, name, price, cost: null, stock, restock: stock, category, barcode: "",
     })),
     cart: [],
     sales: [],
     nextProductId: 1 + Math.max(...SEED_PRODUCTS.map((p) => p[0])),
     nextSaleNumber: 1,
+    pin: null,
+    clerkPhone: false,
   };
 }
 
@@ -47,6 +49,8 @@ const count = (v, what) => {
   if (!Number.isInteger(n)) throw new Error(`Enter a whole number for ${what}.`);
   return n;
 };
+
+const optionalCost = (v) => (v == null || String(v).trim() === "" ? null : money(cents(amount(v, "cost price"))));
 
 export const getProduct = (s, id) => s.products.find((p) => p.id === id);
 export const getCategory = (s, id) => s.categories.find((c) => c.id === id) ?? s.categories.find((c) => c.id === OTHERS);
@@ -75,6 +79,7 @@ export function saveProduct(s, input) {
     stock,
     category: getCategory(s, input.category).id,
     barcode,
+    cost: input.cost === undefined ? (existing?.cost ?? null) : optionalCost(input.cost),
   };
   if (existing) {
     // A new stock count also becomes the level that "Restock" returns to.
@@ -208,12 +213,15 @@ export function parseBackup(json) {
         id,
         name: text(p.name, "product name"),
         price: amount(p.price, "price"),
+        cost: optionalCost(p.cost),
         stock: count(p.stock, "stock"),
         restock: count(p.restock, "stock"),
         category: getCategory(s, p.category).id,
         barcode: String(p.barcode ?? "").slice(0, 64),
       });
     }
+    s.clerkPhone = d.clerkPhone === true;
+    s.pin = d.pin ? { salt: text(d.pin.salt, "salt", 64), hash: text(d.pin.hash, "hash", 64) } : null;
     s.cart = d.cart.filter((l) => ids.has(l.id) && Number.isInteger(l.qty) && l.qty > 0).map(({ id, qty }) => ({ id, qty }));
     s.sales = d.sales.map((x) => ({
       number: count(x.number, "number"),
@@ -232,4 +240,53 @@ export function parseBackup(json) {
   } catch {
     throw bad();
   }
+}
+
+/* ---------- manager PIN ---------- */
+
+// This stops a clerk on a shared phone from looking; it is not protection against a determined person.
+async function digest(salt, pin) {
+  const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`${salt}:${pin}`));
+  return [...new Uint8Array(bytes)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+export async function setPin(s, pin) {
+  if (!/^\d{4,8}$/.test(pin)) throw new Error("Use a PIN of 4 to 8 digits.");
+  const salt = [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, "0")).join("");
+  s.pin = { salt, hash: await digest(salt, pin) };
+}
+
+export const checkPin = async (s, pin) => !!s.pin && (await digest(s.pin.salt, pin)) === s.pin.hash;
+
+/* ---------- moving data between phones ---------- */
+
+const PRICE_LIST = "sarisari-price-list";
+
+/** What a clerk's phone gets: built field by field, so nothing private can slip in. */
+export const exportPriceList = (s) =>
+  JSON.stringify({
+    kind: PRICE_LIST,
+    storeName: s.storeName,
+    categories: s.categories.map(({ id, name, icon }) => ({ id, name, icon })),
+    products: s.products.map(({ id, name, price, stock, restock, category, barcode }) => ({ id, name, price, stock, restock, category, barcode })),
+  });
+
+/** Tells a price list from a full backup, and checks either one. */
+export function readFile(json) {
+  let d;
+  try {
+    d = JSON.parse(json);
+  } catch {
+    d = null;
+  }
+  if (d?.kind !== PRICE_LIST) return { kind: "backup", data: parseBackup(json) };
+  const data = parseBackup(JSON.stringify({ storeName: d.storeName, cashier: "Clerk", categories: d.categories, products: d.products, cart: [], sales: [] }));
+  for (const p of data.products) p.cost = null;
+  return { kind: "prices", data };
+}
+
+/** Returns the clerk phone's new state: the list's products, this phone's own name and sales. */
+export function applyPriceList(current, list) {
+  if (current.pin) throw new Error("This is the manager's phone. A price list is for a clerk's phone.");
+  return { ...list, cashier: current.cashier, sales: current.sales, nextSaleNumber: current.nextSaleNumber, clerkPhone: true };
 }

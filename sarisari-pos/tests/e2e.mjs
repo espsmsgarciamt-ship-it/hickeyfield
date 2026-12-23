@@ -49,7 +49,15 @@ const shot = async (name) => shots && page.screenshot({ path: join(shots, `${nam
 const sheet = page.locator("#sheet");
 const step = (name) => console.log("ok -", name);
 
+const signIn = async (target) => {
+  await target.locator("#gate").getByRole("button", { name: /Manager/ }).click();
+  await target.locator("#pin").fill("4821");
+  if (await target.locator("#pin-again").count()) await target.locator("#pin-again").fill("4821");
+  await target.locator("#gate").getByRole("button", { name: "Open" }).click();
+  await target.locator("#gate").waitFor({ state: "hidden" });
+};
 await page.goto(url);
+await signIn(page);
 assert.equal(await page.locator("[data-product]").count(), 50);
 await shot("1-products");
 
@@ -58,7 +66,9 @@ await page.click("#scan-btn");
 await sheet.getByRole("heading", { name: "Add product" }).waitFor({ timeout: 15000 });
 assert.equal(await sheet.locator("[name=barcode]").inputValue(), CODE);
 await page.waitForFunction(() => document.querySelector("[name=name]").value === "Sample Crackers 250g");
+await sheet.locator("[name=cost]").fill("40");
 await sheet.locator("[name=price]").fill("55");
+assert.equal(await page.textContent("#profit"), "₱15.00");
 await sheet.locator("[name=stock]").fill("20");
 await shot("2-add");
 await sheet.getByRole("button", { name: "Save & add to sale" }).click();
@@ -127,6 +137,7 @@ await page.click("#settings-btn");
 await sheet.getByLabel("Store name").fill("Tindahan ni Maria");
 await sheet.getByRole("button", { name: "Save" }).click();
 await page.reload();
+await signIn(page);
 assert.equal(await page.textContent("#store-name"), "Tindahan ni Maria");
 assert.equal(await page.locator("[data-product]").count(), 52);
 step("store name and products survive a reload");
@@ -137,6 +148,7 @@ const saved = await backup.path();
 await sheet.getByRole("button", { name: "Restock & reset sales" }).click();
 await page.click("#settings-btn");
 await page.setInputFiles("#import-file", saved);
+await signIn(page);
 await page.click("nav [data-tab=reports]");
 await page.locator("#view-reports").getByText("Sale #1").waitFor();
 await shot("7-reports");
@@ -158,6 +170,7 @@ await phone.addInitScript(() => {
   window.AndroidBridge = { print: (n) => window.calls.push(["print", n]), saveFile: (...a) => window.calls.push(["save", ...a]) };
 });
 await phone.goto(url);
+await signIn(phone);
 await phone.click("[aria-label='Add Dried Mangoes (200g) to sale']");
 await phone.click("nav [data-tab=sale]");
 await phone.getByRole("button", { name: "Exact" }).click();
@@ -176,6 +189,74 @@ assert.match(fileName, /^store-backup-.*\.json$/);
 assert.equal(mime, "application/json");
 assert.equal(JSON.parse(Buffer.from(base64, "base64").toString("utf8")).sales.length, 1);
 step("Android bridge handles print, save and back");
+
+// A clerk on the shared phone can sell, and cannot see or change anything private.
+await page.setViewportSize({ width: 390, height: 844 });
+await page.click("#settings-btn");
+await sheet.getByRole("button", { name: "Switch user" }).click();
+await page.locator("#gate").getByRole("button", { name: /Manager/ }).click();
+await page.locator("#pin").fill("0000");
+await page.locator("#gate").getByRole("button", { name: "Open" }).click();
+await page.locator("#gate").getByText("Wrong PIN.").waitFor();
+await page.keyboard.press("Escape");
+await page.keyboard.press("Escape");
+assert.ok(await page.locator("#gate").isVisible(), "sign-in cannot be dismissed");
+await shot("9-gate");
+await page.locator("#gate").getByRole("button", { name: /Store clerk/ }).click();
+for (const hidden of ["#add-product", "nav [data-tab=reports]", "[aria-label='New category']"]) assert.equal(await page.isVisible(hidden), false, hidden);
+await page.locator("[data-product] .main").first().click();
+assert.equal(await sheet.isVisible(), false, "no editing");
+await page.locator("body").click({ position: { x: 5, y: 200 } });
+await page.keyboard.type("9999999999");
+await page.keyboard.press("Enter");
+await page.getByText("Ask the manager").waitFor();
+assert.equal(await sheet.isVisible(), false);
+await page.click("#settings-btn");
+assert.equal(await sheet.getByRole("button", { name: /backup|Send to another|Restock|price list/i }).count(), 0);
+await sheet.getByRole("button", { name: "Close" }).click();
+await shot("10-clerk");
+step("clerk mode is selling only");
+
+// Manager shares a price list; a new phone loads it and becomes a clerk phone.
+await page.reload();
+await signIn(page);
+await page.click("#settings-btn");
+await sheet.getByRole("button", { name: "📤 Send to another phone" }).click();
+await shot("11-send");
+const [list] = await Promise.all([page.waitForEvent("download"), sheet.getByRole("button", { name: "⬇ Save price list" }).click()]);
+const listPath = await list.path();
+assert.ok(!(await readFile(listPath, "utf8")).includes('"cost"'));
+const other = await browser.newContext({ viewport: { width: 390, height: 844 } });
+const clerk = await other.newPage();
+clerk.on("pageerror", (e) => errors.push(e.message));
+clerk.on("dialog", (d) => d.accept());
+await clerk.goto(url);
+await clerk.locator("#gate").getByRole("button", { name: /Store clerk/ }).click();
+await clerk.setInputFiles("#import-file", listPath);
+await clerk.getByText("Price list loaded.").waitFor();
+assert.equal(await clerk.textContent("#store-name"), "Tindahan ni Maria");
+await clerk.reload();
+assert.equal(await clerk.locator("#gate").isVisible(), false);
+assert.equal(await clerk.isVisible("#add-product"), false);
+await clerk.click("#settings-btn");
+await clerk.locator("#sheet").getByRole("button", { name: "Switch user" }).isVisible();
+assert.equal(await clerk.locator("#sheet").getByRole("button", { name: "⬆ Import price list" }).count(), 1);
+await clerk.setInputFiles("#import-file", saved);
+await clerk.getByText("Only the manager").waitFor();
+assert.ok(!(await clerk.evaluate(() => localStorage.getItem("sarisari_pos_v2"))).includes('"cost": 40'), "no cost prices on the clerk phone");
+step("price list moves to a clerk phone without cost prices");
+
+// Themes are remembered.
+await sheet.getByRole("button", { name: "Back", exact: true }).click();
+await sheet.getByRole("button", { name: "Dark" }).click();
+await page.reload();
+assert.equal(await page.getAttribute("html", "data-theme"), "dark");
+await signIn(page);
+await shot("12-dark");
+await page.click("#settings-btn");
+await sheet.getByRole("button", { name: "Gradient" }).click();
+await shot("13-gradient");
+step("color themes are saved");
 
 assert.deepEqual(errors, []);
 await browser.close();

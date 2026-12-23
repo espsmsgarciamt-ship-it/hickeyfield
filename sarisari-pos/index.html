@@ -19,7 +19,7 @@
       <input id="search" type="search" placeholder="🔍 Search name or barcode" aria-label="Search name or barcode">
       <div id="chips" class="chips"></div>
       <div id="product-list"></div>
-      <button id="add-product" class="dashed">＋ Add new product</button>
+      <button id="add-product" class="dashed manager">＋ Add new product</button>
     </section>
     <section id="view-sale" class="view"></section>
     <section id="view-reports" class="view"></section>
@@ -29,9 +29,10 @@
     <button data-tab="products">🏬<span>Products</span></button>
     <button data-tab="sale">🧾<span>Sale <b id="badge"></b></span></button>
     <button id="scan-btn" class="fab">📷<span>Scan</span></button>
-    <button data-tab="reports">📊<span>Reports</span></button>
+    <button data-tab="reports" class="manager">📊<span>Reports</span></button>
   </nav>
 
+  <dialog id="gate"></dialog>
   <dialog id="sheet"></dialog>
 
   <dialog id="scanner">

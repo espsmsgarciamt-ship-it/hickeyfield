@@ -5,6 +5,8 @@ import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.content.ClipData;
+import android.graphics.Color;
 import android.net.Uri;
 import android.os.Bundle;
 import android.print.PrintAttributes;
@@ -22,6 +24,8 @@ import android.webkit.WebViewClient;
 import android.widget.Toast;
 
 import java.io.ByteArrayInputStream;
+import java.io.File;
+import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
 
@@ -155,6 +159,32 @@ public class MainActivity extends Activity {
             runOnUiThread(() -> {
                 PrintManager printer = (PrintManager) getSystemService(Context.PRINT_SERVICE);
                 printer.print(title, web.createPrintDocumentAdapter(title), new PrintAttributes.Builder().build());
+            });
+        }
+
+        @JavascriptInterface
+        public void setColor(String hex) {
+            runOnUiThread(() -> getWindow().setStatusBarColor(Color.parseColor(hex)));
+        }
+
+        @JavascriptInterface
+        public void shareFile(String name, String base64) {
+            runOnUiThread(() -> {
+                try {
+                    File file = ShareProvider.file(MainActivity.this, name);
+                    try (OutputStream out = new FileOutputStream(file)) {
+                        out.write(Base64.decode(base64, Base64.DEFAULT));
+                    }
+                    Uri uri = ShareProvider.uri(file);
+                    Intent send = new Intent(Intent.ACTION_SEND)
+                            .setType("text/plain")
+                            .putExtra(Intent.EXTRA_STREAM, uri)
+                            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                    send.setClipData(ClipData.newRawUri(file.getName(), uri));
+                    startActivity(Intent.createChooser(send, "Send " + file.getName()));
+                } catch (Exception e) {
+                    Toast.makeText(MainActivity.this, "Could not share the file", Toast.LENGTH_LONG).show();
+                }
             });
         }
 
