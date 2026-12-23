@@ -43,6 +43,7 @@ public class MainActivity extends Activity {
     private byte[] pendingSave;
     private TextToSpeech voice;
     private boolean voiceReady;
+    private BluetoothSync bluetooth;
 
     @Override
     protected void onCreate(Bundle saved) {
@@ -62,6 +63,9 @@ public class MainActivity extends Activity {
             voiceReady = status == TextToSpeech.SUCCESS;
             if (voiceReady) voice.setLanguage(Locale.US);
         });
+
+        bluetooth = new BluetoothSync(this, message -> runOnUiThread(() ->
+                web.evaluateJavascript("window.onBluetooth && window.onBluetooth(" + message + ")", null)));
 
         web.setWebViewClient(new WebViewClient() {
             @Override
@@ -131,6 +135,10 @@ public class MainActivity extends Activity {
 
     @Override
     public void onRequestPermissionsResult(int code, String[] permissions, int[] results) {
+        if (code == BluetoothSync.PERMISSION) {
+            bluetooth.permissionResult(results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED);
+            return;
+        }
         if (code != CAMERA || cameraRequest == null) return;
         if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) grantCamera(cameraRequest);
         else cameraRequest.deny();
@@ -139,6 +147,10 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onActivityResult(int code, int result, Intent data) {
+        if (code == BluetoothSync.ENABLE) {
+            bluetooth.permissionResult(result == RESULT_OK);
+            return;
+        }
         Uri uri = result == RESULT_OK && data != null ? data.getData() : null;
         if (code == PICK_FILE && filePicked != null) {
             filePicked.onReceiveValue(uri == null ? null : new Uri[] {uri});
@@ -159,6 +171,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         if (voice != null) voice.shutdown();
+        bluetooth.stop();
         super.onDestroy();
     }
 
@@ -176,6 +189,31 @@ public class MainActivity extends Activity {
                 PrintManager printer = (PrintManager) getSystemService(Context.PRINT_SERVICE);
                 printer.print(title, web.createPrintDocumentAdapter(title), new PrintAttributes.Builder().build());
             });
+        }
+
+        @JavascriptInterface
+        public void bluetoothStart() {
+            runOnUiThread(() -> bluetooth.start());
+        }
+
+        @JavascriptInterface
+        public void bluetoothStop() {
+            runOnUiThread(() -> bluetooth.stop());
+        }
+
+        @JavascriptInterface
+        public void bluetoothDevices() {
+            runOnUiThread(() -> bluetooth.devices());
+        }
+
+        @JavascriptInterface
+        public void bluetoothSync(String address, String request) {
+            runOnUiThread(() -> bluetooth.sync(address, request));
+        }
+
+        @JavascriptInterface
+        public void bluetoothReply(int requestId, String reply) {
+            bluetooth.reply(requestId, reply);
         }
 
         @JavascriptInterface

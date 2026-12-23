@@ -1,5 +1,6 @@
 // All store rules. Pure functions over one plain state object, so they can be tested.
 import { SEED_PRODUCTS } from "./seed.js";
+import { cleanEvent } from "./events.js";
 
 export const OTHERS = "others";
 const SEED_CATEGORIES = [
@@ -29,6 +30,11 @@ export function createState() {
     approvalPin: null,
     cancelNeedsApproval: true,
     clerkPhone: false,
+    // Bluetooth sync (see sync.js)
+    manager: null, // clerk's phone: the manager's phone it reports to
+    outbox: [], // clerk's phone: not yet received by the manager
+    receiving: false, // manager's phone
+    staff: {}, // manager's phone: clerks by Bluetooth address
   };
 }
 
@@ -180,10 +186,12 @@ export function checkout(s, cash) {
 }
 
 export function report(s) {
+  const fromClerks = Object.values(s.staff).flatMap((c) => c.events.filter((e) => e.kind === "sale").map((e) => e.sale));
+  const sales = [...s.sales, ...fromClerks];
   const sold = new Map();
-  for (const sale of s.sales) for (const l of sale.lines) sold.set(l.name, (sold.get(l.name) ?? 0) + l.qty);
+  for (const sale of sales) for (const l of sale.lines) sold.set(l.name, (sold.get(l.name) ?? 0) + l.qty);
   const best = [...sold].sort((a, b) => b[1] - a[1])[0];
-  return { revenue: money(s.sales.reduce((a, x) => a + cents(x.total), 0)), count: s.sales.length, best: best ? { name: best[0], qty: best[1] } : null };
+  return { revenue: money(sales.reduce((a, x) => a + cents(x.total), 0)), count: sales.length, best: best ? { name: best[0], qty: best[1] } : null };
 }
 
 export function restockAndReset(s) {
@@ -191,6 +199,7 @@ export function restockAndReset(s) {
   s.cart = [];
   s.sales = [];
   s.nextSaleNumber = 1;
+  for (const clerk of Object.values(s.staff)) clerk.events = [];
 }
 
 export function saveSettings(s, { storeName, cashier }) {
@@ -237,6 +246,17 @@ export function parseBackup(json) {
     s.pin = secret(d.pin);
     s.approvalPin = secret(d.approvalPin);
     s.cancelNeedsApproval = d.cancelNeedsApproval !== false;
+    s.manager = d.manager ? { address: text(d.manager.address, "address", 40), name: String(d.manager.name ?? "").slice(0, 60) } : null;
+    s.outbox = Array.isArray(d.outbox) ? d.outbox.map(cleanEvent).filter(Boolean) : [];
+    s.receiving = d.receiving === true;
+    for (const [address, c] of Object.entries(d.staff ?? {})) {
+      s.staff[address.slice(0, 40)] = {
+        name: String(c.name ?? "").slice(0, 30),
+        allowed: c.allowed === true,
+        lastSeen: String(c.lastSeen ?? "").slice(0, 40),
+        events: c.events.map(cleanEvent).filter(Boolean),
+      };
+    }
     s.cart = d.cart.filter((l) => ids.has(l.id) && Number.isInteger(l.qty) && l.qty > 0).map(({ id, qty }) => ({ id, qty }));
     s.sales = d.sales.map((x) => ({
       number: count(x.number, "number"),
@@ -320,5 +340,5 @@ export function applyPriceList(current, list) {
   const cart = current.cart
     .map(({ id, qty }) => ({ id, qty: Math.min(qty, getProduct(list, id)?.stock ?? 0) }))
     .filter((l) => l.qty > 0);
-  return { ...list, cart, cashier: current.cashier, sales: current.sales, nextSaleNumber: current.nextSaleNumber, clerkPhone: true };
+  return { ...list, cart, manager: current.manager, outbox: current.outbox, cashier: current.cashier, sales: current.sales, nextSaleNumber: current.nextSaleNumber, clerkPhone: true };
 }

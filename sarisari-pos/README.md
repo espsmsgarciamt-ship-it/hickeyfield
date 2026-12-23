@@ -14,6 +14,9 @@ The starting product list comes from there; the screens and code were rewritten.
 - Sales report, editable store name, backup export and import
 - Manager (PIN) and store clerk roles; only the manager sees cost prices
 - Price list file for clerk phones, without cost prices
+- Android app: Bluetooth sync in the store. The manager's phone receives each clerk's sales, cancelled sales and
+  items taken off, and sends products and prices back. Pair the phones in Android first; the manager allows each
+  clerk and keeps the app open.
 - Clerks take single items off a sale freely; cancelling the whole sale needs an approval PIN (the manager can switch this off)
 - Green, blue, pink, gradient and dark themes
 

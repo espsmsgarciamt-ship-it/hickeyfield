@@ -48,7 +48,8 @@ export function showGate(o) {
     if (state.pin) return done("clerk");
     below.replaceChildren(
       h("p", { class: "empty" }, "Ask the manager to send you the price list, then open it here."),
-      h("button", { type: "button", class: "btn", onclick: o.importFile }, "⬆ Import price list"));
+      o.connect ? h("button", { type: "button", class: "btn", onclick: o.connect }, "📶 Connect by Bluetooth") : "",
+      h("button", { type: "button", class: "btn alt", onclick: o.importFile }, "⬆ Import price list"));
   };
 
   gate.replaceChildren(h("div", {},

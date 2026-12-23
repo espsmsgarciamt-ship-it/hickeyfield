@@ -367,6 +367,87 @@ await sheet.getByRole("button", { name: "Cancel sale" }).click();
 await page.getByText("Sale cancelled.").waitFor();
 step("with the rule off, a confirm is enough");
 
+// Two Android phones talking: the bridge here carries the messages in place of Bluetooth.
+const phonesBox = {};
+let near = true;
+const replies = new Map();
+const android = async (who) => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const target = await context.newPage();
+  phonesBox[who] = target;
+  target.on("pageerror", (e) => errors.push(e.message));
+  target.on("dialog", (d) => d.accept());
+  const tell = (to, message) => phonesBox[to].evaluate((m) => window.onBluetooth(m), message);
+  await target.exposeFunction("bt", async (action, a, b) => {
+    if (action === "start") setTimeout(() => tell(who, { type: "state", on: true }), 0);
+    if (action === "devices") setTimeout(() => tell(who, { type: "devices", list: [{ name: "Neneng's phone", address: "11:22" }] }), 0);
+    if (action === "reply") replies.get(a)(b);
+    if (action === "sync") setTimeout(async () => {
+      if (!near) return tell(who, { type: "reply", ok: false });
+      const id = replies.size + 1;
+      const answer = new Promise((done) => replies.set(id, done));
+      await tell("manager", { type: "request", requestId: id, address: "AA:BB", data: b });
+      await tell(who, { type: "reply", ok: true, data: await answer });
+    }, 0);
+  });
+  await target.addInitScript(() => {
+    const send = (...a) => void window.bt(...a);
+    window.AndroidBridge = {
+      bluetoothStart: () => send("start"), bluetoothStop: () => {}, bluetoothDevices: () => send("devices"),
+      bluetoothSync: (address, request) => send("sync", address, request), bluetoothReply: (id, reply) => send("reply", id, reply),
+      setColor: () => {}, speak: () => {}, print: () => {},
+    };
+  });
+  await target.goto(url);
+  return target;
+};
+const boss = await android("manager");
+await signIn(boss);
+await boss.click("#settings-btn");
+await boss.getByRole("button", { name: "📶 Bluetooth sync" }).click();
+await boss.getByRole("button", { name: "Turn receiving on" }).click();
+await boss.locator("#sheet").getByText("● ON").waitFor();
+
+const ben = await android("clerk");
+await ben.locator("#gate").getByRole("button", { name: /Store clerk/ }).click();
+await ben.getByRole("button", { name: "📶 Connect by Bluetooth" }).click();
+await ben.locator("#clerk-name").fill("Ben");
+await ben.getByRole("button", { name: "Connect Neneng's phone" }).click();
+await ben.getByText("Waiting for the manager").waitFor();
+await boss.getByRole("button", { name: "Allow Ben" }).click();
+await ben.getByRole("button", { name: "Connect Neneng's phone" }).click();
+await ben.getByText("Connected to the manager.").waitFor();
+assert.match(await ben.textContent("#eyebrow"), /Ben · ● Connected/);
+step("a clerk connects and the manager allows them");
+
+const sell = async () => {
+  await ben.click("nav [data-tab=products]");
+  await ben.click("[aria-label='Add Dried Mangoes (200g) to sale']");
+  await ben.click("nav [data-tab=sale]");
+  await ben.getByRole("button", { name: "Exact" }).click();
+  await ben.click("#complete");
+  await ben.getByRole("button", { name: "New sale" }).click();
+};
+await sell();
+await boss.getByRole("button", { name: "Close" }).click();
+await boss.click("nav [data-tab=reports]");
+await boss.getByText("Ben · ₱180.00 · 1 sales").waitFor();
+await boss.click("nav [data-tab=products]");
+await boss.locator("[data-product='Dried Mangoes (200g)']").getByText("23 in stock").waitFor();
+step("a clerk's sale reaches the manager");
+
+near = false;
+await sell();
+await ben.click("nav [data-tab=sale]");
+await ben.getByText("1 sales waiting").waitFor();
+if (shots) await ben.screenshot({ path: join(shots, "17-away.png") });
+near = true;
+await sell();
+await boss.click("nav [data-tab=reports]");
+await boss.getByText("Ben · ₱540.00 · 3 sales").waitFor();
+if (shots) await boss.screenshot({ path: join(shots, "18-staff.png") });
+step("sales made out of range arrive later");
+
 // Bars too damaged to decode: the camera reads the printed number instead.
 const damaged = await damagedVideo(browser, await mkdtemp(join(tmpdir(), "pos-ocr-")));
 const second = await chromium.launch({ args: ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream", `--use-file-for-fake-video-capture=${damaged}`] });

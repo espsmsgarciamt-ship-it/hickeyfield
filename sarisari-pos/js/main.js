@@ -6,6 +6,8 @@ import { load, save, KEY } from "./storage.js";
 import { receipt } from "./receipt.js";
 import { beep, buzz, unlockSound } from "./sound.js";
 import { speak, totalSentence } from "./speech.js";
+import { createBluetooth } from "./bluetooth.js";
+import { recordSale, recordCancel, recordRemoved, forgetEvent } from "./sync.js";
 import { printPage, saveBlob, shareFile } from "./native.js";
 import { showGate } from "./gate.js";
 import { THEMES, currentTheme, applyTheme } from "./theme.js";
@@ -63,12 +65,30 @@ function print(node) {
   printPage(state.storeName);
 }
 
+const bluetooth = createBluetooth({
+  state: () => state,
+  replace: (next) => (state = next),
+  persist: () => save(state),
+  render: () => render(),
+  enter: (who) => {
+    $("#gate").close();
+    enter(who);
+  },
+  sheetOpen: () => sheet.open,
+  typing: () => !!document.activeElement?.matches("input:not(#search):not([type=file]), select"),
+  toast,
+  open,
+  close,
+  button,
+  field,
+});
+
 /* ---------- screens ---------- */
 
 function render() {
   document.body.dataset.role = role ?? "clerk";
   if (!isManager() && tab === "reports") tab = "products";
-  $("#eyebrow").textContent = isManager() ? "👩‍💼 Manager" : "🧑 Store clerk";
+  $("#eyebrow").textContent = isManager() ? "👩‍💼 Manager" : state.clerkPhone ? `🧑 ${state.cashier}${bluetooth.status()}` : "🧑 Store clerk";
   if (category !== "all" && !state.categories.some((c) => c.id === category)) category = "all";
   $("#store-name").textContent = state.storeName;
   document.title = `${state.storeName} — POS`;
@@ -112,6 +132,11 @@ function removeProduct(p) {
   }
 }
 
+function waitingBanner() {
+  const n = bluetooth.waiting();
+  return n > 0 && h("div", { class: "change" }, h("span", {}, `${n} sales waiting`), h("small", {}, "They send when you are near"));
+}
+
 function renderSale() {
   const view = $("#view-sale");
   const lines = S.cartLines(state);
@@ -119,7 +144,7 @@ function renderSale() {
   if (!lines.length) {
     cash = "";
     removed = null;
-    view.replaceChildren(h("h2", {}, "Current sale"), h("p", { class: "empty" }, "No items yet. Scan a barcode or tap + on a product."), scanNext);
+    view.replaceChildren(...present([waitingBanner(), h("h2", {}, "Current sale"), h("p", { class: "empty" }, "No items yet. Scan a barcode or tap + on a product."), scanNext]));
     return;
   }
   const total = S.cartTotal(state);
@@ -138,11 +163,15 @@ function renderSale() {
 
   view.replaceChildren(...present([
     h("h2", {}, "Current sale"),
+    waitingBanner(),
     ...lines.map((l) =>
       h("div", { class: "row" },
         h("div", { class: "grow" }, h("b", {}, l.name), h("small", {}, `${peso(l.price)} each`)),
         h("div", { class: "step" },
-          button("−", () => (l.qty > 1 ? act(() => S.setQty(state, l.id, l.qty - 1)) : removeLine(l)), "", { "aria-label": `Less ${l.name}` }),
+          button("−", () => (l.qty > 1 ? act(() => {
+            S.setQty(state, l.id, l.qty - 1);
+            recordRemoved(state, { name: l.name, amount: l.price });
+          }) : removeLine(l)), "", { "aria-label": `Less ${l.name}` }),
           String(l.qty),
           button("+", () => act(() => S.setQty(state, l.id, l.qty + 1)), "", { "aria-label": `More ${l.name}` })),
         h("b", { class: "price" }, peso(l.total)),
@@ -169,7 +198,8 @@ function renderReports() {
     h("div", { class: "stats" },
       stat("Total revenue", peso(r.revenue)), stat("Sales", String(r.count)),
       stat("Best seller", r.best ? `${r.best.name} (${r.best.qty})` : "No sales yet", true)),
-    h("h3", {}, "Transactions"),
+    ...present([bluetooth.staffSection()]),
+    h("h3", {}, Object.keys(state.staff).length ? "Sales on this phone" : "Transactions"),
     ...state.sales.map((sale) =>
       h("div", { class: "row" },
         h("div", { class: "grow" }, h("b", {}, `Sale #${sale.number} · ${peso(sale.total)}`), h("small", {}, `${when(sale.at)} · ${sale.items} items`)),
@@ -183,13 +213,19 @@ function renderReports() {
 function removeLine(line) {
   if (S.emptiesSale(state, line.id, 0)) return cancelWholeSale();
   removed = line;
-  act(() => S.setQty(state, line.id, 0));
+  act(() => {
+    S.setQty(state, line.id, 0);
+    removed.event = recordRemoved(state, { name: line.name, amount: line.total });
+  });
 }
 
 function undoRemove() {
   const line = removed;
   removed = null;
-  if (line) act(() => S.addToCart(state, line.id, line.qty));
+  if (line) act(() => {
+    S.addToCart(state, line.id, line.qty);
+    forgetEvent(state, line.event);
+  });
 }
 
 /** One item comes off freely; the whole sale needs the manager unless that rule is switched off. */
@@ -205,7 +241,11 @@ function cancelWholeSale() {
     }
     removed = null;
     cash = "";
-    if (act(() => S.cancelSale(state))) {
+    if (act(() => {
+      recordCancel(state, { items: S.cartCount(state), total: S.cartTotal(state), approved: approval });
+      S.cancelSale(state);
+    })) {
+      bluetooth.sync();
       close();
       toast("Sale cancelled.");
     }
@@ -222,9 +262,13 @@ function finishSale() {
     const done = S.checkout(state, Number(cash));
     cash = "";
     removed = null;
+    recordSale(state, done);
     return done;
   });
-  if (sale) showReceipt(sale, true);
+  if (sale) {
+    bluetooth.sync();
+    showReceipt(sale, true);
+  }
 }
 
 function showReceipt(sale, justSold = false) {
@@ -538,6 +582,7 @@ function settings() {
 
   const forManager = () => [
     h("h3", {}, "Other phones"),
+    bluetooth.available && button("📶 Bluetooth sync", bluetooth.managerScreen, "btn alt"),
     button("📤 Send to another phone", sendDialog, "btn alt"),
     button("⬇ Export backup", () => saveBlob(`store-backup-${today()}.json`, new Blob([S.exportBackup(state)], { type: "application/json" })), "btn alt"),
     button("⬆ Import backup", importFile, "btn alt"),
@@ -551,7 +596,11 @@ function settings() {
     h("h2", {}, "Settings"),
     save,
     themePicker(),
-    isManager() ? forManager() : state.clerkPhone && [h("h3", {}, "Prices"), button("⬆ Import price list", importFile, "btn alt")],
+    isManager() ? forManager() : state.clerkPhone && [
+      h("h3", {}, "Prices"),
+      bluetooth.available && button("📶 Connect to manager", bluetooth.connectScreen, "btn alt"),
+      button("⬆ Import price list", importFile, "btn alt"),
+    ],
     button("Switch user", () => { close(); signIn(); }, "btn alt"),
     button("Close", close, "ghost"),
   );
@@ -568,7 +617,7 @@ function enter(who) {
   render();
 }
 
-const signIn = () => showGate({ state: () => state, persist: () => save(state), enter, importFile });
+const signIn = () => showGate({ state: () => state, persist: () => save(state), enter, importFile, connect: bluetooth.available && bluetooth.connectScreen });
 
 // A clerk's own phone goes straight to selling. Anywhere else, ask who it is.
 function start() {
@@ -621,6 +670,7 @@ window.androidBack = () => {
 $("#gate").addEventListener("cancel", (e) => e.preventDefault());
 document.addEventListener("keydown", (e) => { if (e.key === "Escape" && $("#gate").open) e.preventDefault(); });
 applyTheme();
+bluetooth.start();
 document.addEventListener("pointerdown", unlockSound);
 start();
 if (problem) toast(problem);
