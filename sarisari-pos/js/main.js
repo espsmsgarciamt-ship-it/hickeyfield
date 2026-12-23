@@ -2,7 +2,8 @@ import * as S from "./store.js";
 import { h, svg, $, peso, when, present } from "./dom.js";
 import { eanSvg, isEan13, nextStoreCode } from "./ean.js";
 import { openScanner, closeScanner, setupScanner } from "./scanner.js";
-import { load, save, KEY } from "./storage.js";
+import { load, save, onSaved, KEY } from "./storage.js";
+import { createOnline } from "./online.js";
 import { receipt } from "./receipt.js";
 import { beep, buzz, unlockSound } from "./sound.js";
 import { speak, totalSentence, changeSentence } from "./speech.js";
@@ -89,6 +90,25 @@ const bluetooth = createBluetooth({
   field,
 });
 
+const online = createOnline({
+  state: () => state,
+  persist: () => save(state),
+  render: () => render(),
+  enter: (who, name) => {
+    $("#gate").close();
+    if (name) S.rememberClerk(state, name);
+    enter(who, name);
+  },
+  signIn: () => signIn(),
+  typing: () => !!document.activeElement?.matches("input:not(#search):not([type=file]), select"),
+  toast,
+  open,
+  close,
+  button,
+  field,
+});
+onSaved(() => online.push());
+
 const reportView = createReportView({ state: () => state, render: () => render(), button, print: (node) => print(node), addStock: (id) => addStockForm(id) });
 
 /* ---------- screens ---------- */
@@ -96,7 +116,7 @@ const reportView = createReportView({ state: () => state, render: () => render()
 function render() {
   document.body.dataset.role = role ?? "clerk";
   if (!isManager() && tab === "reports") tab = "products";
-  $("#eyebrow").textContent = isManager() ? "👩‍💼 Manager" : state.clerkPhone ? `🧑 ${seller || state.cashier}${bluetooth.status()}` : `🧑 Store clerk${seller && ` · ${seller}`}`;
+  $("#eyebrow").textContent = isManager() ? `👩‍💼 ${state.cloud ? "Owner · online" : "Manager"}` : state.clerkPhone ? `🧑 ${seller || state.cashier}${state.cloud ? " · online" : bluetooth.status()}` : `🧑 Store clerk${seller && ` · ${seller}`}`;
   if (category !== "all" && !state.categories.some((c) => c.id === category)) category = "all";
   $("#store-name").textContent = state.storeName;
   document.title = `${state.storeName} — POS`;
@@ -676,6 +696,7 @@ function settings() {
 
   const forManager = () => [
     h("h3", {}, "Other phones"),
+    button("🌐 Online store", online.manage, "btn alt", { id: "online-store" }),
     bluetooth.available && button("📶 Bluetooth sync", bluetooth.managerScreen, "btn alt"),
     button("📤 Send to another phone", sendDialog, "btn alt"),
     button("⬇ Export backup", () => saveBlob(`store-backup-${today()}.json`, new Blob([S.exportBackup(state)], { type: "application/json" })), "btn alt"),
@@ -692,7 +713,7 @@ function settings() {
     themePicker(),
     voicePicker(),
     !isManager() && button("🧑 Change seller", () => { close(); changeSeller(); }, "btn alt"),
-    isManager() ? forManager() : state.clerkPhone && [
+    isManager() ? forManager() : state.clerkPhone && !state.cloud && [
       h("h3", {}, "Prices"),
       bluetooth.available && button("📶 Connect to manager", bluetooth.connectScreen, "btn alt"),
       button("⬆ Import price list", importFile, "btn alt"),
@@ -726,11 +747,15 @@ function changeSeller() {
   });
 }
 
-const signIn = () => showGate({ state: () => state, persist: () => save(state), enter, importFile, connect: bluetooth.available && bluetooth.connectScreen });
+const signIn = () => showGate({ state: () => state, persist: () => save(state), enter, importFile, join: !state.cloud && online.join, connect: bluetooth.available && bluetooth.connectScreen });
 
 // A clerk's own phone goes straight to selling. Anywhere else, ask who it is.
 function start() {
-  if (state.clerkPhone) {
+  if (state.cloud?.status === "waiting") {
+    role = null;
+    render();
+    online.waiting();
+  } else if (state.clerkPhone) {
     $("#gate").close();
     enter("clerk");
   } else {
@@ -780,6 +805,7 @@ $("#gate").addEventListener("cancel", (e) => e.preventDefault());
 document.addEventListener("keydown", (e) => { if (e.key === "Escape" && $("#gate").open) e.preventDefault(); });
 applyTheme();
 bluetooth.start();
+online.start();
 document.addEventListener("pointerdown", unlockSound);
 start();
 if (problem) toast(problem);

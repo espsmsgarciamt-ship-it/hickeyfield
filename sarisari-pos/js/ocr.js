@@ -6,7 +6,7 @@ const STRIPS = [[0.6, 0.18], [0.52, 0.18], [0.68, 0.18], [0.44, 0.18], [0, 1]];
 
 let starting = null;
 
-function loadScript(src) {
+export function loadScript(src) {
   return new Promise((resolve, reject) => {
     const script = Object.assign(document.createElement("script"), { src, onload: resolve, onerror: reject });
     document.head.append(script);

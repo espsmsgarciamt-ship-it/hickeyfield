@@ -10,6 +10,7 @@ out=$(realpath -m "${1:?output apk}")
 jar=${ANDROID_JAR:-/usr/lib/android-sdk/platforms/android-23/android.jar}
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
+[ -f "$here/../js/firebase-config.js" ] || echo "Note: js/firebase-config.js is missing, so this build has no online store." >&2
 mkdir -p "$work/assets" "$work/classes"
 cp -r "$here/../index.html" "$here/../style.css" "$here/../js" "$here/../vendor" "$work/assets/"
 

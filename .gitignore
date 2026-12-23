@@ -38,3 +38,8 @@ node_modules
 .DS_Store
 Thumbs.db
 .gstack/
+
+# Your own Firebase project (see README). Kept out of the public repository.
+sarisari-pos/js/firebase-config.js
+sarisari-pos/firebase-debug.log
+sarisari-pos/*-debug.log

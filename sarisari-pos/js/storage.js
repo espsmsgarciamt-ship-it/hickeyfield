@@ -18,7 +18,12 @@ export function load() {
   return { state: createState() };
 }
 
+let saved = () => {};
+/** The online store listens here, so every change is sent. */
+export const onSaved = (listener) => (saved = listener);
+
 export function save(state) {
+  saved(state);
   try {
     localStorage.setItem(KEY, JSON.stringify(state)); // compact, so more history fits
     return true;

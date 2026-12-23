@@ -5,7 +5,7 @@ import { setPin, checkPin } from "./store.js";
 const field = (label, props) => h("label", { class: "f" }, label, h("input", { type: "password", inputmode: "numeric", maxlength: 8, autocomplete: "off", ...props }));
 
 /**
- * @param {object} o state(), persist(), enter(role), importFile()
+ * @param {object} o state(), persist(), enter(role), importFile(), join()
  */
 export function showGate(o) {
   const gate = $("#gate");
@@ -57,6 +57,7 @@ export function showGate(o) {
     h("h2", {}, "Who is using the app?"),
     who("👩‍💼", "Manager", "Everything, including cost prices", manager),
     who("🧑", "Store clerk", "Selling only", clerk),
+    o.join ? who("📷", "Join a store", "Scan the owner's QR code", o.join) : "",
     below));
   if (!gate.open) gate.showModal();
 }

@@ -3,9 +3,9 @@
 // A 1D barcode is only read when roughly level or upright, so each frame is also tried turned.
 const TILTS = [45, -45, 30, -30];
 
-export function createDecoder() {
+export function createDecoder({ qr = false } = {}) {
   const Z = window.ZXing;
-  const formats = ["EAN_13", "EAN_8", "UPC_A", "UPC_E", "CODE_128", "CODE_39", "ITF"].map((f) => Z.BarcodeFormat[f]);
+  const formats = (qr ? ["QR_CODE"] : ["EAN_13", "EAN_8", "UPC_A", "UPC_E", "CODE_128", "CODE_39", "ITF"]).map((f) => Z.BarcodeFormat[f]);
   const reader = new Z.MultiFormatReader();
   reader.setHints(new Map([[Z.DecodeHintType.POSSIBLE_FORMATS, formats], [Z.DecodeHintType.TRY_HARDER, true]]));
   const turned = document.createElement("canvas");

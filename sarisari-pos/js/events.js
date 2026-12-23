@@ -13,7 +13,7 @@ export function cleanEvent(e) {
   if (e.kind === "removed") return num(e.amount) === null ? null : { ...base, name: str(e.name), amount: e.amount };
   const sale = e.kind === "sale" && e.sale;
   if (!sale || !Array.isArray(sale.lines) || [sale.number, sale.items, sale.total, sale.cash, sale.change].some((v) => num(v) === null)) return null;
-  const lines = sale.lines.map((l) => ({ id: num(l?.id), name: str(l?.name), price: num(l?.price), qty: num(l?.qty), total: num(l?.total) }));
+  const lines = sale.lines.map((l) => ({ id: Number.isSafeInteger(l?.id) && l.id >= 0 ? l.id : null, name: str(l?.name), price: num(l?.price), qty: num(l?.qty), total: num(l?.total) }));
   if (lines.some((l) => Object.values(l).includes(null))) return null;
   lines.forEach((line, i) => {
     const cost = num(sale.lines[i].cost);

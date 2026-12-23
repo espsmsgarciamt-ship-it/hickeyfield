@@ -38,6 +38,7 @@ export function createState() {
     outbox: [], // clerk's phone: not yet received by the manager
     receiving: false, // manager's phone
     staff: {}, // manager's phone: clerks by Bluetooth address
+    cloud: null, // the online store this phone belongs to (see cloud.js)
   };
 }
 
@@ -61,6 +62,12 @@ const count = (v, what) => {
   return n;
 };
 
+// Ids of items added online are far larger than any price or count.
+const identifier = (v) => {
+  const n = Number(v);
+  if (!Number.isSafeInteger(n) || n < 0) throw new Error("Bad id.");
+  return n;
+};
 const optionalCost = (v) => (v == null || String(v).trim() === "" ? null : money(cents(amount(v, "cost price"))));
 
 export const getProduct = (s, id) => s.products.find((p) => p.id === id);
@@ -253,7 +260,7 @@ export function parseBackup(json) {
     if (!s.categories.some((c) => c.id === OTHERS)) s.categories.push({ id: OTHERS, name: "Others", icon: "📦" });
     const ids = new Set();
     for (const p of d.products) {
-      const id = count(p.id, "id");
+      const id = identifier(p.id);
       if (ids.has(id)) throw bad();
       ids.add(id);
       s.products.push({
@@ -296,12 +303,22 @@ export function parseBackup(json) {
       at: text(x.at, "date", 40),
       cashier: String(x.cashier ?? "").slice(0, 30),
       storeName: String(x.storeName ?? s.storeName).slice(0, 40),
-      lines: x.lines.map((l) => ({ id: count(l.id, "id"), name: text(l.name, "name"), price: amount(l.price, "price"), qty: count(l.qty, "quantity"), total: amount(l.total, "total"), ...(l.cost != null && { cost: amount(l.cost, "cost price") }) })),
+      lines: x.lines.map((l) => ({ id: identifier(l.id), name: text(l.name, "name"), price: amount(l.price, "price"), qty: count(l.qty, "quantity"), total: amount(l.total, "total"), ...(l.cost != null && { cost: amount(l.cost, "cost price") }) })),
       items: count(x.items, "items"),
       total: amount(x.total, "total"),
       cash: amount(x.cash, "cash"),
       change: amount(x.change, "change"),
+      ...(x.cid && { cid: String(x.cid).slice(0, 200), uid: String(x.uid ?? "").slice(0, 128) }),
     }));
+    if (d.cloud) {
+      s.cloud = {
+        store: text(d.cloud.store, "store", 60),
+        role: d.cloud.role === "owner" ? "owner" : "clerk",
+        uid: text(d.cloud.uid, "user", 128),
+        name: String(d.cloud.name ?? "").slice(0, 30),
+        status: d.cloud.status === "allowed" ? "allowed" : "waiting",
+      };
+    }
     s.nextProductId = Math.max(0, ...ids, Number(d.nextProductId) - 1 || 0) + 1;
     s.nextSaleNumber = Math.max(0, ...s.sales.map((x) => x.number), Number(d.nextSaleNumber) - 1 || 0) + 1;
     return s;

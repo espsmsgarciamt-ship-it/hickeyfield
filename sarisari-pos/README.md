@@ -55,3 +55,19 @@ If the bars will not read, the camera reads the number printed under them (two m
 correct check digit). That uses [Tesseract.js](https://github.com/naptha/tesseract.js) (Apache-2.0) in `vendor/ocr/`.
 
 `vendor/zxing.min.js` is [@zxing/library](https://github.com/zxing-js/library) 0.23.0 (Apache-2.0, see `vendor/zxing.LICENSE`).
+
+## Online store (Firebase, free plan)
+
+One product list and all sales shared between phones over the internet. Clerks join by scanning a QR code;
+cost prices are readable by owners only. It runs on your own Firebase project on the free **Spark** plan.
+
+1. At console.firebase.google.com create a project, a **Firestore** database (production mode), and turn on the
+   **Email/Password** and **Anonymous** sign-in methods.
+2. Copy `js/firebase-config.example.js` to `js/firebase-config.js` and fill in your web app's config.
+3. Paste all of `firestore.rules` into **Firestore > Rules** and tap **Publish**. Without this nothing works.
+4. In the app: Manager > Settings > **Online store**.
+
+The free plan has daily limits and no automatic backups, so keep exporting a backup now and then.
+
+Tests against a local copy of Firebase (needs Java 21): `npm run test:cloud` and `npm run test:online`.
+`npm run build:vendor` rebuilds `vendor/firebase.js` for old Android WebViews.

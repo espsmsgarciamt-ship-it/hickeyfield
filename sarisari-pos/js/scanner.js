@@ -34,7 +34,11 @@ const HINT_AFTER = 8000;
  * @param callback called with each code. For a sale it may return a line to show, and scanning goes on.
  * @param {{sale?: boolean}} [options]
  */
-export async function openScanner(callback, { sale = false } = {}) {
+export async function openScanner(callback, { sale = false, qr = false } = {}) {
+  $("#scanner").classList.toggle("qr", qr);
+  $("#scan-title").textContent = qr ? "Scan the invite QR" : "Scan barcode";
+  $("#scan-code").placeholder = qr ? "⌨ Or paste the invite here" : "⌨ Type barcode instead";
+  $("#scan-code").inputMode = qr ? "text" : "numeric";
   onCode = callback;
   selling = sale;
   guard = createRepeatGuard();
@@ -70,14 +74,14 @@ export async function openScanner(callback, { sale = false } = {}) {
 
   camera = { stream, timer: 0 };
   tune(stream.getVideoTracks()[0]);
-  status.textContent = "Hold the barcode inside the box";
+  status.textContent = qr ? "Point the camera at the owner's QR code" : "Hold the barcode inside the box";
 
-  const decoder = createDecoder();
+  const decoder = createDecoder({ qr });
   const canvas = document.createElement("canvas");
   let lastRead = Date.now(); // when something was last in view
   const digits = createDigitReader();
   let reading = false;
-  let noDigits = false; // set if the text reader cannot start on this phone
+  let noDigits = qr; // set if the text reader cannot start on this phone
   const readDigits = async () => {
     reading = true;
     try {

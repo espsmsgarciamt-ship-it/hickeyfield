@@ -1,0 +1,87 @@
+rules_version = '2';
+// Who may read and write the online store. Paste this whole file into
+// Firebase console > Firestore Database > Rules, then tap Publish.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Which store a person belongs to, so it is found again after signing in.
+    match /users/{uid} {
+      allow read, write: if request.auth != null && request.auth.uid == uid;
+    }
+
+    match /stores/{store} {
+      function signedIn() { return request.auth != null; }
+      function hasEmail() { return signedIn() && request.auth.token.firebase.sign_in_provider != 'anonymous'; }
+      function path() { return /databases/$(database)/documents/stores/$(store); }
+      function me() { return get(/databases/$(database)/documents/stores/$(store)/members/$(request.auth.uid)).data; }
+      function allowed() {
+        return signedIn() && exists(/databases/$(database)/documents/stores/$(store)/members/$(request.auth.uid))
+          && me().status == 'allowed';
+      }
+      function owner() { return allowed() && me().role == 'owner'; }
+      function mainOwner() { return owner() && get(path()).data.ownerUid == request.auth.uid; }
+
+      allow get: if allowed();
+      allow create: if hasEmail() && request.resource.data.ownerUid == request.auth.uid;
+      allow update: if owner() && request.resource.data.ownerUid == resource.data.ownerUid;
+
+      match /members/{uid} {
+        allow get: if (signedIn() && request.auth.uid == uid) || owner();
+        allow list: if owner();
+
+        // The first owner, together with the new store.
+        allow create: if hasEmail() && request.auth.uid == uid
+          && getAfter(/databases/$(database)/documents/stores/$(store)).data.ownerUid == uid
+          && request.resource.data.role == 'owner' && request.resource.data.status == 'allowed';
+
+        // Joining with an invite: the person waits, and the invite is used up.
+        allow create: if signedIn() && request.auth.uid == uid
+          && request.resource.data.keys().hasOnly(['name', 'role', 'status', 'invite'])
+          && request.resource.data.status == 'waiting'
+          && request.resource.data.name is string && request.resource.data.name.size() <= 30
+          && get(/databases/$(database)/documents/stores/$(store)/invites/$(request.resource.data.invite)).data.expires > request.time
+          && get(/databases/$(database)/documents/stores/$(store)/invites/$(request.resource.data.invite)).data.role == request.resource.data.role
+          && !existsAfter(/databases/$(database)/documents/stores/$(store)/invites/$(request.resource.data.invite))
+          && (request.resource.data.role == 'clerk' || hasEmail());
+
+        // Owners allow clerks. Only the main owner allows or removes owners.
+        allow update: if owner()
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'name'])
+          && (resource.data.role == 'clerk' || mainOwner());
+        allow delete: if owner() && uid != get(path()).data.ownerUid
+          && (resource.data.role == 'clerk' || mainOwner());
+      }
+
+      match /invites/{code} {
+        allow create: if (owner() && request.resource.data.role == 'clerk')
+          || (mainOwner() && request.resource.data.role == 'owner');
+        allow delete: if owner()
+          || (signedIn()
+            && existsAfter(/databases/$(database)/documents/stores/$(store)/members/$(request.auth.uid))
+            && getAfter(/databases/$(database)/documents/stores/$(store)/members/$(request.auth.uid)).data.invite == code);
+      }
+
+      // The price list everyone in the store shares.
+      match /products/{id} {
+        allow read: if allowed();
+        allow create, delete: if owner();
+        // Selling lowers the stock; a clerk can change nothing else.
+        allow update: if owner()
+          || (allowed()
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['stock'])
+            && request.resource.data.stock < resource.data.stock);
+      }
+
+      // Cost prices and deliveries: owners only.
+      match /private/{id} {
+        allow read, write: if owner();
+      }
+
+      match /sales/{id} {
+        allow create: if allowed() && request.resource.data.uid == request.auth.uid;
+        allow read: if owner() || (allowed() && resource.data.uid == request.auth.uid);
+        allow delete: if owner();
+      }
+    }
+  }
+}
