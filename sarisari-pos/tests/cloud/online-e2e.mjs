@@ -71,7 +71,13 @@ try {
   assert.equal(read, link);
 
   const clerk = await phone("clerk");
-  await clerk.click("text=Join a store");
+  // Settings has the QR buttons themselves: joining for a phone not in a store yet...
+  await clerk.click("text=Everything, including cost prices");
+  await clerk.fill("#pin", "4321");
+  await clerk.fill("#pin-again", "4321");
+  await clerk.click("#gate button.btn");
+  await clerk.click("#settings-btn");
+  await clerk.click("#settings-join");
   await clerk.fill("#scan-code", link);
   await clerk.click("#scan-manual button");
   await clerk.fill("#join-name", "Ben");
@@ -85,6 +91,13 @@ try {
   await shot(owner, "online-4-team");
   await clerk.waitForSelector("#gate", { state: "hidden" });
   await clerk.waitForFunction(() => document.querySelector("#eyebrow").textContent.includes("online"));
+  await owner.click("#sheet >> text=Close");
+  // ...and the invite QR for the owner.
+  await owner.click("#settings-btn");
+  await owner.click("#settings-invite-clerk");
+  await owner.waitForSelector("img.qr-box");
+  await shot(owner, "online-5-settings-qr");
+  await owner.click("#sheet >> text=Back");
   await owner.click("#sheet >> text=Close");
 
   // A sale on the clerk's phone reaches the owner.

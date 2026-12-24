@@ -209,6 +209,7 @@ export function createOnline(app) {
 
   async function showInvite(role) {
     await run(async () => {
+      await loadScript("vendor/qrcode.js");
       const link = await cloud.invite(app.state(), role);
       const qr = window.qrcode(0, "M");
       qr.addData(link);
@@ -217,7 +218,7 @@ export function createOnline(app) {
       redraw = null;
       app.open(
         h("h2", {}, role === "owner" ? "Invite an owner" : "Invite a clerk"),
-        h("img", { class: "qr-box", alt: "Invite QR code", src: qr.createDataURL(6, 12) }),
+        h("img", { class: "qr-box", alt: "Invite QR code", src: qr.createDataURL(6, 24) }),
         h("p", { class: "note" }, `Scan with "Join a store" on the other phone. Works once, for ${INVITE_MINUTES} minutes.`),
         app.button("🔗 Copy invite to send", async () => {
           try {
@@ -269,6 +270,7 @@ export function createOnline(app) {
 
   return {
     manage,
+    invite: showInvite,
     join,
     waiting,
     push: () => cloud && app.state().cloud && cloud.push(app.state()),

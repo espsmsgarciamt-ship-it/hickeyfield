@@ -696,7 +696,6 @@ function settings() {
 
   const forManager = () => [
     h("h3", {}, "Other phones"),
-    button("🌐 Online store", online.manage, "btn alt", { id: "online-store" }),
     bluetooth.available && button("📶 Bluetooth sync", bluetooth.managerScreen, "btn alt"),
     button("📤 Send to another phone", sendDialog, "btn alt"),
     button("⬇ Export backup", () => saveBlob(`store-backup-${today()}.json`, new Blob([S.exportBackup(state)], { type: "application/json" })), "btn alt"),
@@ -707,8 +706,19 @@ function settings() {
     }, "btn danger"),
   ];
 
+  // The QR buttons are first, where they are seen without scrolling.
+  const together = [
+    !state.cloud && button("📷 Join a store (scan QR)", () => { close(); online.join(); }, "btn alt", { id: "settings-join" }),
+    isManager() && state.cloud?.role === "owner" && [
+      button("📷 Show QR for a clerk", () => online.invite("clerk"), "btn", { id: "settings-invite-clerk" }),
+      button("👩‍💼 Show QR for an owner", () => online.invite("owner"), "btn alt"),
+    ],
+    isManager() && button(state.cloud ? "🌐 Online store and team" : "🌐 Create online store", online.manage, "btn alt", { id: "online-store" }),
+  ];
+
   open(
     h("h2", {}, "Settings"),
+    together,
     save,
     themePicker(),
     voicePicker(),
