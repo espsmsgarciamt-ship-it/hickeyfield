@@ -67,6 +67,10 @@ cost prices are readable by owners only. It runs on your own Firebase project on
 3. Paste all of `firestore.rules` into **Firestore > Rules** and tap **Publish**. Without this nothing works.
 4. In the app: Manager > Settings > **Online store**.
 
+A clerk's phone cannot switch to manager, and a phone in an online store does not load files. Removed items
+and cancelled sales are reported to owners. Someone who takes the app apart can still record a false sale, so
+count stock and cash regularly. After updating the app, publish `firestore.rules` again.
+
 The free plan has daily limits and no automatic backups, so keep exporting a backup now and then.
 
 Tests against a local copy of Firebase (needs Java 21): `npm run test:cloud` and `npm run test:online`.

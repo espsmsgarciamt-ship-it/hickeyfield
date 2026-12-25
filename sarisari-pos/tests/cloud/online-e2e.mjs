@@ -100,12 +100,44 @@ try {
   await owner.click("#sheet >> text=Back");
   await owner.click("#sheet >> text=Close");
 
+  // A clerk cannot make themselves manager on their own phone.
+  await clerk.click("#settings-btn");
+  await clerk.click("#sheet >> text=Switch user");
+  await clerk.click("text=Everything, including cost prices");
+  await clerk.waitForSelector("text=This is a clerk's phone");
+  assert.equal(await clerk.locator("#pin").count(), 0);
+  await clerk.click("text=Selling only");
+  await clerk.click("text=Start selling");
+
+  // A price list file would cut the phone off from the store, so it is refused.
+  const list = await clerk.evaluate(async () => {
+    const S = await import("./js/store.js");
+    return S.exportPriceList(S.createState());
+  });
+  await clerk.setInputFiles("#import-file", { name: "p.json", mimeType: "application/json", buffer: Buffer.from(list) });
+  await clerk.waitForSelector("#toast >> text=online store");
+  assert.equal((await stored(clerk)).cloud.role, "clerk");
+
+  // An item taken off is reported to the owner once the sale is done.
+  await clerk.click('[aria-label="Add Dried Mangoes (200g) to sale"]');
+  await clerk.click('[aria-label="Add Peanut Brittle (200g) to sale"]');
+  await clerk.click("[data-tab=sale]");
+  await clerk.click('[aria-label="Take off Dried Mangoes (200g)"]');
+  await clerk.click("text=Exact");
+  await clerk.click("#complete");
+  await owner.waitForFunction(() => Object.entries(JSON.parse(localStorage.getItem("sarisari_pos_v2")).staff).some(([k, v]) => k.startsWith("online:") && v.events.some((x) => x.kind === "removed")));
+  await owner.click("[data-tab=reports]");
+  await owner.waitForSelector("text=Item taken off");
+  await shot(owner, "online-6-removed");
+  await owner.click("[data-tab=products]");
+  await clerk.click("#sheet >> text=New sale");
+
   // A sale on the clerk's phone reaches the owner.
   await clerk.click('[aria-label="Add Banana Chips (200g) to sale"]');
   await clerk.click("[data-tab=sale]");
   await clerk.click("text=Exact");
   await clerk.click("#complete");
-  await owner.waitForFunction(() => JSON.parse(localStorage.getItem("sarisari_pos_v2")).sales.length === 1);
+  await owner.waitForFunction(() => JSON.parse(localStorage.getItem("sarisari_pos_v2")).sales.length === 2);
   assert.equal((await stored(owner)).sales[0].cashier, "Ben");
   const clerkData = await stored(clerk);
   assert.equal(clerkData.cloud.role, "clerk");

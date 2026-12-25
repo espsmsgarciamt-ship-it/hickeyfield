@@ -51,6 +51,7 @@ export function createOnline(app) {
     state: app.state,
     changed: () => {
       const state = app.state();
+      if (!state.cloud) return;
       if (state.cloud.status === "allowed" && $("#gate").open && $("#gate .waiting")) welcome();
       app.persist();
       if (!app.typing()) app.render();
@@ -64,8 +65,8 @@ export function createOnline(app) {
       redraw?.();
     },
     removed: () => {
+      // A removed clerk phone stays a clerk phone.
       app.state().cloud = null;
-      app.state().clerkPhone = false;
       app.persist();
       cloud.leave();
       app.close();
@@ -147,8 +148,8 @@ export function createOnline(app) {
       h("h2", {}, "Waiting for the owner"),
       h("p", { class: "empty" }, "Ask the owner to open Settings → Online store and tap Allow."),
       app.button("Stop waiting", async () => {
+        app.state().clerkPhone = !!app.state().cloud?.before;
         app.state().cloud = null;
-        app.state().clerkPhone = false;
         app.persist();
         await cloud?.leave();
         location.reload();

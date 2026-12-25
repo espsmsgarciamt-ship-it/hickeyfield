@@ -18,7 +18,11 @@ export function showGate(o) {
     h("button", { type: "button", class: "row who", onclick }, h("span", { class: "ico" }, icon), h("span", { class: "grow" }, h("b", {}, name), h("small", {}, about)));
   const below = h("div");
 
+  // A clerk's own phone never becomes a manager phone, or its holder could change prices.
+  const clerkPhone = state.clerkPhone || state.cloud?.role === "clerk";
+
   const manager = () => {
+    if (clerkPhone) return below.replaceChildren(h("p", { class: "empty" }, "This is a clerk's phone. Manager access is on the owner's phone."));
     const first = !state.pin;
     const pin = field(first ? "Choose a manager PIN (4 to 8 digits)" : "Manager PIN", { id: "pin" });
     const again = first && field("Type the PIN again", { id: "pin-again" });
@@ -45,7 +49,7 @@ export function showGate(o) {
 
   const clerk = () => {
     // On the manager's own phone the clerk uses the data already here.
-    if (state.pin) return done("clerk");
+    if (state.pin || clerkPhone) return done("clerk");
     below.replaceChildren(
       h("p", { class: "empty" }, "Ask the manager to send you the price list, then open it here."),
       o.connect ? h("button", { type: "button", class: "btn", onclick: o.connect }, "📶 Connect by Bluetooth") : "",

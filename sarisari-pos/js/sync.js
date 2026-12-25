@@ -11,7 +11,7 @@ const newId = () => [...crypto.getRandomValues(new Uint8Array(12))].map((b) => b
 /* ---------- clerk's phone ---------- */
 
 function record(s, kind, data) {
-  if (!s.clerkPhone && !s.manager) return null; // the manager's own phone has nothing to send
+  if (!s.clerkPhone && !s.manager && !s.cloud) return null; // the manager's own phone has nothing to send
   const event = { id: newId(), kind, at: new Date().toISOString(), by: s.cashier, ...data };
   s.outbox.push(event);
   return event.id;

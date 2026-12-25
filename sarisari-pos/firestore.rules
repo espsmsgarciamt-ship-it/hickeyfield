@@ -21,6 +21,10 @@ service cloud.firestore {
       function owner() { return allowed() && me().role == 'owner'; }
       function mainOwner() { return owner() && get(path()).data.ownerUid == request.auth.uid; }
 
+      function money(v) { return v is number && v >= 0 && v <= 10000000; }
+      function text(v, max) { return v is string && v.size() <= max; }
+      function time(v) { return v is string && v.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]+Z'); }
+
       allow get: if allowed();
       allow create: if hasEmail() && request.resource.data.ownerUid == request.auth.uid;
       allow update: if owner() && request.resource.data.ownerUid == resource.data.ownerUid;
@@ -69,7 +73,10 @@ service cloud.firestore {
         allow update: if owner()
           || (allowed()
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['stock'])
-            && request.resource.data.stock < resource.data.stock);
+            && request.resource.data.stock is int
+            && request.resource.data.stock < resource.data.stock
+            && resource.data.stock - request.resource.data.stock <= 10000
+            && request.resource.data.stock >= -10000);
       }
 
       // Cost prices and deliveries: owners only.
@@ -78,9 +85,32 @@ service cloud.firestore {
       }
 
       match /sales/{id} {
-        allow create: if allowed() && request.resource.data.uid == request.auth.uid;
+        allow create: if allowed() && request.resource.data.uid == request.auth.uid
+          && request.resource.data.keys().hasOnly(['cid', 'uid', 'number', 'at', 'cashier', 'storeName', 'items', 'total', 'cash', 'change', 'lines'])
+          && request.resource.data.keys().hasAll(['cid', 'number', 'at', 'cashier', 'items', 'total', 'cash', 'change', 'lines'])
+          && request.resource.data.cid == id && id.matches(request.auth.uid + '-.*')
+          && request.resource.data.number is int && request.resource.data.items is int && request.resource.data.items > 0
+          && time(request.resource.data.at)
+          && text(request.resource.data.cashier, 30) && text(request.resource.data.storeName, 40)
+          && money(request.resource.data.total) && money(request.resource.data.cash) && money(request.resource.data.change)
+          && request.resource.data.cash >= request.resource.data.total
+          && request.resource.data.lines is list && request.resource.data.lines.size() > 0 && request.resource.data.lines.size() <= 500;
         allow read: if owner() || (allowed() && resource.data.uid == request.auth.uid);
         allow delete: if owner();
+      }
+
+      // Items taken off and cancelled sales. A clerk can report them, never change them.
+      match /events/{id} {
+        allow create: if allowed() && request.resource.data.uid == request.auth.uid
+          && time(request.resource.data.at) && text(request.resource.data.by, 30)
+          && ((request.resource.data.kind == 'removed'
+              && request.resource.data.keys().hasOnly(['uid', 'kind', 'at', 'by', 'name', 'amount'])
+              && text(request.resource.data.name, 80) && money(request.resource.data.amount))
+            || (request.resource.data.kind == 'cancel'
+              && request.resource.data.keys().hasOnly(['uid', 'kind', 'at', 'by', 'items', 'total', 'approved'])
+              && request.resource.data.items is int && money(request.resource.data.total)
+              && request.resource.data.approved is bool));
+        allow read, delete: if owner();
       }
     }
   }

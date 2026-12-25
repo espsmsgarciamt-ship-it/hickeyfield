@@ -584,6 +584,7 @@ document.body.append(picker);
 picker.addEventListener("change", async () => {
   if (!picker.files[0]) return;
   try {
+    if (state.cloud) throw new Error("This phone is in an online store, so files are not loaded.");
     const { kind, data } = S.readFile(await picker.files[0].text());
     if (kind === "prices") {
       const next = S.applyPriceList(state, data);
@@ -699,7 +700,7 @@ function settings() {
     bluetooth.available && button("📶 Bluetooth sync", bluetooth.managerScreen, "btn alt"),
     button("📤 Send to another phone", sendDialog, "btn alt"),
     button("⬇ Export backup", () => saveBlob(`store-backup-${today()}.json`, new Blob([S.exportBackup(state)], { type: "application/json" })), "btn alt"),
-    button("⬆ Import backup", importFile, "btn alt"),
+    !state.cloud && button("⬆ Import backup", importFile, "btn alt"),
     h("h3", {}, "Start over"),
     button("Restock all items", () => {
       if (confirm("Put every item back to its usual stock? Sales records are kept.") && act(() => S.restockAll(state))) close();

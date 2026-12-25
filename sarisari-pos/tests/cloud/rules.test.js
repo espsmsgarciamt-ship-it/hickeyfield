@@ -61,14 +61,50 @@ test("a clerk can only lower stock", async () => {
   await assertSucceeds(updateDoc(at(as("jun"), "products", "1"), { price: 13, stock: 40 }));
 });
 
+const sale = (uid, more = {}, cid = `${uid}-1`) => ({
+  cid, uid, number: 1, at: "2026-12-25T01:02:03.000Z", cashier: "Ben", storeName: "Tindahan",
+  items: 1, total: 12, cash: 20, change: 8, lines: [{ id: 1, name: "Noodles", price: 12, qty: 1, total: 12 }], ...more,
+});
+
+test("a sale or event must be complete and sensible", async () => {
+  const db = as("ben", anon);
+  const put = (data, id = "ben-1", kind = "sales") => setDoc(at(db, kind, id), data);
+  await assertFails(put({ uid: "ben", at: "2027-01-01T00:00:00Z" }));
+  await assertFails(put(sale("ben", { lines: [] })));
+  await assertFails(put(sale("ben", { total: "12" })));
+  await assertFails(put(sale("ben", { cash: 0 })));
+  await assertFails(put(sale("ben", { at: "soon" })));
+  await assertFails(put(sale("ben", { extra: 1 })));
+  await assertFails(put(sale("ben"), "other-id"));
+  await assertFails(put(sale("ben", {}, "boss-1"), "boss-1"));
+  await assertSucceeds(put(sale("ben")));
+
+  const removed = { uid: "ben", kind: "removed", at: "2026-12-25T01:02:03.000Z", by: "Ben", name: "Noodles", amount: 12 };
+  await assertSucceeds(put(removed, "e1", "events"));
+  await assertSucceeds(put({ uid: "ben", kind: "cancel", at: removed.at, by: "Ben", items: 2, total: 24, approved: true }, "e2", "events"));
+  await assertFails(put({ ...removed, uid: "boss" }, "e3", "events"));
+  await assertFails(put({ ...removed, amount: "x" }, "e4", "events"));
+  await assertFails(updateDoc(at(db, "events", "e1"), { amount: 0 }));
+  await assertFails(deleteDoc(at(db, "events", "e1")));
+  await assertFails(getDoc(at(db, "events", "e1")));
+  await assertSucceeds(getDoc(at(as("jun"), "events", "e1")));
+});
+
+test("stock can only be a whole number, lowered by a believable amount", async () => {
+  const db = as("ben", anon);
+  await assertFails(updateDoc(at(db, "products", "1"), { stock: -999999 }));
+  await assertFails(updateDoc(at(db, "products", "1"), { stock: 1.5 }));
+  await assertSucceeds(updateDoc(at(db, "products", "1"), { stock: -1 })); // two phones sold the last ones
+});
+
 test("a clerk records own sales, cannot change them, and cannot read others'", async () => {
   const db = as("ben", anon);
-  await assertSucceeds(setDoc(at(db, "sales", "a"), { uid: "ben", total: 12 }));
-  await assertFails(setDoc(at(db, "sales", "b"), { uid: "boss", total: 12 }));
-  await assertFails(updateDoc(at(db, "sales", "a"), { total: 1 }));
-  await assertFails(deleteDoc(at(db, "sales", "a")));
-  await assertSucceeds(getDoc(at(as("jun"), "sales", "a")));
-  await assertFails(getDoc(at(as("other", anon), "sales", "a")));
+  await assertSucceeds(setDoc(at(db, "sales", "ben-1"), sale("ben")));
+  await assertFails(setDoc(at(db, "sales", "boss-1"), sale("boss")));
+  await assertFails(updateDoc(at(db, "sales", "ben-1"), { total: 1 }));
+  await assertFails(deleteDoc(at(db, "sales", "ben-1")));
+  await assertSucceeds(getDoc(at(as("jun"), "sales", "ben-1")));
+  await assertFails(getDoc(at(as("other", anon), "sales", "ben-1")));
 });
 
 const join = (db, uid, code, role = "clerk", keep = false) => {

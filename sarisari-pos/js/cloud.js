@@ -69,9 +69,12 @@ export function createCloud(F, { config, name = "pos", emulator, persist = true 
     const { ops, base: next } = M.changes(base, s, s.cloud.role, s.cloud.uid);
     base = next;
     s.nextProductId = M.freshId();
-    for (let i = 0; i < ops.length; i += 400) {
+    // Reports go on their own: if one is refused, the sale and its stock must still arrive.
+    const reports = ops.filter((op) => op.path[0] === "events");
+    for (const group of [ops.filter((op) => !reports.includes(op)), ...reports.map((op) => [op])])
+    for (let i = 0; i < group.length; i += 400) {
       const batch = F.writeBatch(db);
-      for (const op of ops.slice(i, i + 400)) {
+      for (const op of group.slice(i, i + 400)) {
         const target = ref(s.cloud.store, ...op.path);
         if (op.type === "set") batch.set(target, op.data);
         else if (op.type === "delete") batch.delete(target);
@@ -114,6 +117,7 @@ export function createCloud(F, { config, name = "pos", emulator, persist = true 
     // The store's list replaces this phone's.
     s.products = [];
     s.cart = [];
+    s.outbox = [];
     base = null;
   };
 
@@ -140,9 +144,11 @@ export function createCloud(F, { config, name = "pos", emulator, persist = true 
       throw error;
     }
     await F.setDoc(F.doc(db, "users", uid()), { store });
+    const before = !!s.clerkPhone;
     keepOut(s);
+    if (role === "clerk") s.manager = null; // no Bluetooth reports once online
     s.storeName = storeName || s.storeName;
-    s.cloud = { store, role, uid: uid(), name: who, status: "waiting" };
+    s.cloud = { store, role, uid: uid(), name: who, status: "waiting", before };
   }
 
   /**
@@ -176,7 +182,9 @@ export function createCloud(F, { config, name = "pos", emulator, persist = true 
       if (role === "owner") {
         listen(F.collection(db, "stores", store, "private"), (snap) => !nothingYet(snap) && apply((now) => M.applyPrivate(base, now, docs(snap))));
         const recent = F.query(F.collection(db, "stores", store, "sales"), F.orderBy("at", "desc"), F.limit(500));
-        listen(recent, (snap) => !nothingYet(snap) && apply((now) => M.applySales(now, snap.docs.map((d) => d.data()))));
+        listen(recent, (snap) => !nothingYet(snap) && apply((now) => M.applySales(now, snap.docs.map((d) => ({ ...d.data(), cid: d.id })))));
+        const reports = F.query(F.collection(db, "stores", store, "events"), F.orderBy("at", "desc"), F.limit(500));
+        listen(reports, (snap) => !nothingYet(snap) && apply((now) => M.applyEvents(now, snap.docs.map((d) => ({ ...d.data(), id: d.id })))));
         listen(F.collection(db, "stores", store, "members"), (snap) => hooks.members?.(snap.docs.map((d) => ({ uid: d.id, ...d.data() }))));
       }
       data = stops.slice(before);

@@ -143,7 +143,7 @@ export function createBluetooth(app) {
   function managerScreen() {
     show(() => {
       const state = app.state();
-      const clerks = Object.entries(state.staff);
+      const clerks = Object.entries(state.staff).filter(([key]) => !key.startsWith("online:"));
       app.open(
         h("h2", {}, "Bluetooth sync"),
         h("div", { class: "change" }, h("span", {}, "Receiving from clerks"), h("b", {}, serverOn ? "● ON" : "○ OFF")),
@@ -178,7 +178,11 @@ export function createBluetooth(app) {
       : row("➖", "Item taken off", `${time(e.at)} · ${e.name}`, peso(e.amount));
     return [
       h("h3", {}, `Staff today · ${staff.reduce((a, c) => a + c.cancelled, 0)} cancelled`),
-      staff.map((c) => [h("h3", {}, `${c.name} · ${peso(c.total)} · ${c.sales} sales`), c.events.slice(0, 30).map(line)]),
+      staff.map((c) => [
+        // Online, sales are listed under Transactions; only what was taken off or cancelled is here.
+        h("h3", {}, c.sales ? `${c.name} · ${peso(c.total)} · ${c.sales} sales` : `${c.name} · ${c.cancelled} cancelled · ${c.events.length - c.cancelled} taken off`),
+        c.events.slice(0, 30).map(line),
+      ]),
     ];
   }
 

@@ -317,6 +317,7 @@ export function parseBackup(json) {
         uid: text(d.cloud.uid, "user", 128),
         name: String(d.cloud.name ?? "").slice(0, 30),
         status: d.cloud.status === "allowed" ? "allowed" : "waiting",
+        ...(d.cloud.before && { before: true }),
       };
     }
     s.nextProductId = Math.max(0, ...ids, Number(d.nextProductId) - 1 || 0) + 1;
@@ -385,6 +386,7 @@ export function readFile(json) {
 
 /** Returns the clerk phone's new state: the list's products, this phone's own name and sales. */
 export function applyPriceList(current, list) {
+  if (current.cloud) throw new Error("This phone is in an online store. Its list comes from the owner.");
   if (current.pin) throw new Error("This is the manager's phone. A price list is for a clerk's phone.");
   // The sale in progress stays, or reloading the list would be a way to cancel it without approval.
   const cart = current.cart

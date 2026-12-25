@@ -1,5 +1,9 @@
 // What a phone sends to the online store and what it does with what arrives. No Firebase here.
 import { setStock } from "./stock.js";
+import { cleanEvent, str } from "./events.js";
+
+// Until then a removed item can still be undone, unless the sale has ended.
+const UNDO_TIME = 2 * 60e3;
 
 /** Ids made on different phones must not collide. */
 export const freshId = () => Date.now() * 1000 + Math.floor(Math.random() * 1000);
@@ -60,6 +64,15 @@ export function changes(base, s, role, uid) {
     sale.uid = uid;
     ops.push({ type: "set", path: ["sales", sale.cid], data: cloudSale(sale) });
   }
+  // Removed items and cancelled sales, for the owner. Sales themselves went above.
+  s.outbox = s.outbox.filter((e) => {
+    if (e.kind === "sale") return false;
+    if (s.cart.length && Date.now() - Date.parse(e.at) < UNDO_TIME) return true;
+    const { id, kind, at, by = "" } = e;
+    const rest = kind === "removed" ? { name: e.name, amount: e.amount } : { items: e.items, total: e.total, approved: e.approved === true };
+    ops.push({ type: "set", path: ["events", id], data: { uid, kind, at, by: str(by, 30), ...rest } });
+    return false;
+  });
   return { ops, base: { ...base, ...now } };
 }
 
@@ -69,10 +82,12 @@ export function applyProducts(base, s, docs) {
     .sort((a, b) => a - b)
     .map((id) => {
       const known = base.raw?.[id] ?? base.private[id] ?? { cost: null, batches: [] };
-      const product = { id: Number(id), ...publicProduct(docs[id]), cost: known.cost ?? null };
+      // Two phones can sell the last item at once; the count never shows below zero.
+      const stock = Math.max(0, Math.trunc(docs[id].stock) || 0);
+      const product = { id: Number(id), ...publicProduct(docs[id]), stock, cost: known.cost ?? null };
       if (known.batches?.length) {
         product.batches = known.batches.map((b) => ({ ...b }));
-        setStock(product, docs[id].stock);
+        setStock(product, stock);
       }
       return product;
     });
@@ -103,13 +118,40 @@ export function applyStore(base, s, doc) {
   base.store = storeDoc(s);
 }
 
+const num = (v) => typeof v === "number" && v >= 0 && v <= 1e7;
+const id = (v) => Number.isSafeInteger(v) && v >= 0;
+const date = (v) => typeof v === "string" && !Number.isNaN(Date.parse(v));
+
+/** A sale from the store, rebuilt field by field. Anything that would damage saved data is skipped. */
+function cleanSale(x) {
+  if (!x?.cid || !date(x.at) || ![x.number, x.items, x.total, x.cash, x.change].every(num) || !Array.isArray(x.lines)) return null;
+  if (!x.lines.length || !x.lines.every((l) => l && id(l.id) && typeof l.name === "string" && l.name && [l.price, l.qty, l.total].every(num) && Number.isInteger(l.qty))) return null;
+  if (!Number.isInteger(x.number) || !Number.isInteger(x.items)) return null;
+  return {
+    cid: str(x.cid, 200), uid: str(x.uid, 128), number: x.number, at: str(x.at, 40), cashier: str(x.cashier, 30), storeName: str(x.storeName, 40),
+    items: x.items, total: x.total, cash: x.cash, change: x.change,
+    lines: x.lines.map((l) => ({ id: l.id, name: str(l.name), price: l.price, qty: l.qty, total: l.total })),
+  };
+}
+
 /** Adds sales made on other phones. The cost is the one known when the sale first arrives. */
 export function applySales(s, list) {
   const known = new Set(s.sales.map((x) => x.cid));
-  const added = list.filter((x) => !known.has(x.cid)).map((x) => ({
+  const added = list.map(cleanSale).filter((x) => x && !known.has(x.cid)).map((x) => ({
     ...x,
     lines: x.lines.map((l) => ({ ...l, cost: s.products.find((p) => p.id === l.id)?.cost ?? null })),
   }));
   if (added.length) s.sales = [...s.sales, ...added].sort((a, b) => b.at.localeCompare(a.at));
   return added.length;
+}
+
+/** Removals and cancels of every phone, listed with the staff on the Reports screen. */
+export function applyEvents(s, list) {
+  for (const key of Object.keys(s.staff)) if (key.startsWith("online:")) delete s.staff[key];
+  for (const raw of list) {
+    const event = raw && (raw.kind === "removed" || raw.kind === "cancel") && cleanEvent(raw);
+    if (!event) continue;
+    const phone = s.staff[`online:${str(raw.uid, 28)}`] || (s.staff[`online:${str(raw.uid, 28)}`] = { name: event.by || "Clerk", allowed: true, lastSeen: event.at, events: [] });
+    phone.events.push(event);
+  }
 }

@@ -3,6 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import * as S from "../js/store.js";
 import * as M from "../js/cloud-model.js";
+import { recordRemoved, recordCancel } from "../js/sync.js";
 
 const store = () => {
   const s = S.createState();
@@ -85,4 +86,55 @@ test("big online ids and the online link survive saving", () => {
   assert.equal(back.products.at(-1).id, p.id);
   assert.equal(back.sales[0].cid, s.sales[0].cid);
   assert.deepEqual(back.cloud, s.cloud);
+});
+
+test("removals and cancels are reported once they can no longer be undone", () => {
+  const s = store();
+  s.cloud = { role: "clerk" };
+  S.addToCart(s, 1, 2);
+  const id = recordRemoved(s, { name: "Soy", amount: 8 });
+  const base = M.snapshot(s);
+  assert.deepEqual(M.changes(base, s, "clerk", "u").ops, []); // still in the sale: Undo is possible
+  assert.equal(s.outbox.length, 1);
+  S.cancelSale(s);
+  recordCancel(s, { items: 2, total: 24, approved: true });
+  const { ops } = M.changes(base, s, "clerk", "u");
+  assert.deepEqual(paths(ops).slice(0, 1), [`set events/${id}`]);
+  assert.equal(ops.length, 2);
+  assert.deepEqual([ops[1].data.kind, ops[1].data.uid, ops[1].data.total], ["cancel", "u", 24]);
+  assert.deepEqual(s.outbox, []);
+});
+
+test("an old removal is reported even if the sale is left open", () => {
+  const s = store();
+  s.cloud = { role: "clerk" };
+  S.addToCart(s, 1);
+  recordRemoved(s, { name: "Soy", amount: 8 });
+  s.outbox[0].at = new Date(Date.now() - 10 * 60e3).toISOString();
+  assert.equal(M.changes(M.snapshot(s), s, "clerk", "u").ops.length, 1);
+});
+
+test("reports from clerks are listed for the owner and survive saving", () => {
+  const s = store();
+  M.applyEvents(s, [{ id: "e1", uid: "abc", kind: "removed", at: new Date().toISOString(), by: "Ben", name: "Soy", amount: 8 }, { id: "bad", uid: "abc" }]);
+  assert.equal(S.parseBackup(S.exportBackup(s)).staff["online:abc"].events.length, 1);
+  M.applyEvents(s, []);
+  assert.deepEqual(s.staff, {});
+});
+
+test("a bad record from the store cannot damage this phone's data", () => {
+  const s = store();
+  const base = M.snapshot(s);
+  M.applySales(s, [{ cid: "a", at: "2026-01-01T00:00:00Z", lines: [] }, { cid: "b" }, null, { cid: "c", at: "x", lines: "no" }]);
+  assert.equal(s.sales.length, 0);
+  M.applyProducts(base, s, { 1: { name: "Noodles", price: 12, stock: -3, restock: 10, category: "others", barcode: "" } });
+  assert.equal(s.products[0].stock, 0);
+  S.parseBackup(S.exportBackup(s));
+  assert.deepEqual(M.changes(base, s, "owner", "u").ops, []);
+});
+
+test("a phone in an online store does not load files that would cut it off", () => {
+  const s = store();
+  s.cloud = { store: "abc", role: "clerk", uid: "u", name: "Ben", status: "allowed" };
+  assert.throws(() => S.applyPriceList(s, S.readFile(S.exportPriceList(store())).data), /online store/);
 });
