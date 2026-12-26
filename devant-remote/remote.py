@@ -574,7 +574,7 @@ document.querySelectorAll('[data-key]').forEach(b=>{
   b.addEventListener('click',()=>{if(!sent)press(b.dataset.key);sent=false})});
 document.querySelectorAll('[data-app]').forEach(b=>b.onclick=()=>call('app',{name:b.dataset.app}).catch(fail));
 $('source').onclick=async()=>{const box=$('inputs');if(!box.hidden){box.hidden=true;return}
-  try{const d=await call('sources');box.replaceChildren(...d.sources.map(s=>{const b=document.createElement('button');
+  try{const d=await call('sources');box.textContent='';box.append(...d.sources.map(s=>{const b=document.createElement('button');
     b.textContent=s.name;b.onclick=()=>{box.hidden=true;call('source',{id:s.id}).catch(fail)};return b}));box.hidden=false}
   catch(e){fail(e)}};
 $('pin').onsubmit=e=>{e.preventDefault();wait('Checking…','pin',{pin:$('code').value})};

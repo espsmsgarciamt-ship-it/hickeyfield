@@ -2,3 +2,6 @@ remote-data.json
 *.pem
 *.p12
 __pycache__/
+android/build/
+*.jks
+*.apk
