@@ -159,6 +159,12 @@ try {
   const stock = async (page) => (await stored(page)).products.find((p) => p.name.startsWith("Banana")).stock;
   await clerk.waitForFunction(() => JSON.parse(localStorage.getItem("sarisari_pos_v2")).products.find((p) => p.name.startsWith("Banana")).stock === 28);
   assert.equal(await stock(owner), 28);
+  // Settings can show a QR code that opens the web copy of the app, on clerk phones too.
+  await clerk.click("#settings-btn");
+  await clerk.click("#share-app");
+  await clerk.waitForSelector("img.qr-box");
+  assert.equal(await clerk.textContent("#app-link"), "https://demo-rules.web.app");
+  await shot(clerk, "online-7-share-app");
   assert.deepEqual(errors, []);
   console.log("Online browser checks passed.");
 } finally {

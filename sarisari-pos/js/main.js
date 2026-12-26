@@ -4,6 +4,7 @@ import { eanSvg, isEan13, nextStoreCode } from "./ean.js";
 import { openScanner, closeScanner, setupScanner } from "./scanner.js";
 import { load, save, onSaved, KEY } from "./storage.js";
 import { createOnline } from "./online.js";
+import { shareApp } from "./share.js";
 import { receipt } from "./receipt.js";
 import { beep, buzz, unlockSound } from "./sound.js";
 import { speak, totalSentence, changeSentence } from "./speech.js";
@@ -716,6 +717,8 @@ function settings() {
     ],
     isManager() && button(state.cloud ? "🌐 Online store and team" : "🌐 Create online store", online.manage, "btn alt", { id: "online-store" }),
   ];
+
+  together.push(button("📱 Share the app (QR)", () => shareApp({ toast, open, button, back: settings }), "btn alt", { id: "share-app" }));
 
   open(
     h("h2", {}, "Settings"),
