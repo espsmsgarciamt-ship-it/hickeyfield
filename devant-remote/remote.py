@@ -506,7 +506,7 @@ PAGE = """<!doctype html>
 body{margin:0;min-height:100dvh;background:#15171c;color:#f2f3f5;font:17px system-ui,sans-serif;
  display:flex;justify-content:center;touch-action:manipulation;-webkit-user-select:none;user-select:none}
 main{width:100%;max-width:380px;padding:20px 20px calc(20px + env(safe-area-inset-bottom));
- display:flex;flex-direction:column;gap:18px}
+ display:grid;align-content:start;gap:18px}
 #status{min-height:1.4em;text-align:center;color:#b4b9c4;margin:0}
 #status.bad{color:#ffb3a8}
 button{font:inherit;font-weight:600;color:inherit;background:#2a2e37;border:0;border-radius:16px;
@@ -521,7 +521,8 @@ button:focus-visible,input:focus-visible{outline:3px solid #8ab4ff;outline-offse
 .pad button{font-size:24px}
 .pad .ok{background:#f2f3f5;color:#15171c;font-size:20px}
 #netflix{background:#b20710}#youtube{background:#f2f3f5;color:#15171c}
-form,#inputs{display:flex;flex-direction:column;gap:12px}
+form,#inputs{display:grid;gap:12px}
+#remote{display:grid;gap:18px}
 input{font:600 32px system-ui;letter-spacing:.4em;text-align:center;padding:14px;border-radius:16px;
  border:2px solid #69707f;background:#1e2128;color:inherit;width:100%}
 .go{background:#8ab4ff;color:#10131a}
@@ -532,7 +533,7 @@ input{font:600 32px system-ui;letter-spacing:.4em;text-align:center;padding:14px
 <form id="pin" hidden><input id="code" inputmode="numeric" autocomplete="off" maxlength="4"
  pattern="[0-9]{4}" required aria-label="4-digit code on the TV"><button class="go">Connect</button></form>
 <div id="inputs" hidden></div>
-<div id="remote" style="display:flex;flex-direction:column;gap:18px" hidden>
+<div id="remote" hidden>
 <div class="row two"><button class="power" data-key="power">Power</button><button id="source">Source</button></div>
 <div class="pad">
 <span></span><button data-key="up" data-hold aria-label="Up">▲</button><span></span>
